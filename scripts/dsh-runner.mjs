@@ -139,7 +139,8 @@ export async function forwardApiRequest(req, res, url, handler) {
       headers: req.headers,
       body: ['GET', 'HEAD'].includes(req.method || 'GET') ? undefined : Buffer.concat(chunks),
     })
-    const webRes = await handler(webReq)
+    const remoteAddress = req.socket?.remoteAddress || req.connection?.remoteAddress || ''
+    const webRes = await handler(webReq, { remoteAddress })
     res.statusCode = webRes.status
     webRes.headers.forEach((v, k) => res.setHeader(k, v))
     res.end(Buffer.from(await webRes.arrayBuffer()))
@@ -604,7 +605,7 @@ async function main() {
       }, 120)
       return
     }
-    if (url.pathname.startsWith('/api/video-workbench/')) {
+    if (url.pathname.startsWith('/api/video-workbench/') || url.pathname.startsWith('/api/opc/')) {
       await forwardApiRequest(req, res, url, handleWorkbenchApiRequest)
       return
     }

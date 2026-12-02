@@ -3,6 +3,7 @@ import {
   AbsoluteFill,
   Audio,
   Easing,
+  Freeze,
   Img,
   OffthreadVideo,
   Sequence,
@@ -13,16 +14,17 @@ import {
   useVideoConfig,
 } from 'remotion';
 import scriptData from '../script.json';
-import { AIBadge, AppWindow, AvatarOverlay, BeforeAfterWipe, EndNotice, FocusShot, MetricPanel, SceneTransitionOverlay, WorkflowBar, FONT_SANS, FONT_MONO, FONT_SERIF } from './lib/shotcraft';
+import { AIBadge, AppWindow, AvatarOverlay, BeatSpringPhysicsRig, BeforeAfterWipe, buildSmoothSvgPath, computeBeatSpring, describeSvgArc, EndNotice, FocusShot, FreeformThreeStage, HudDataDashboard, HudTelemetryOverlay, MetricPanel, SceneTransitionOverlay, SvgArchitectureDiagram, ThreeCyberStage, THREE_STAGE_PRESETS, WorkflowBar, FONT_SANS, FONT_MONO, FONT_SERIF } from './lib/shotcraft';
 import { NarrativeDioramaStage } from './lib/narrative-diorama';
+import { CameraMotionBlur } from '@remotion/motion-blur';
 import { CUSTOM_SCENE_MAP } from './scenes';
 
-const PALETTE: any = {"background":"#050608","surface":"#10141E","textPrimary":"#F1F5F9","textSecondary":"#94A3B8","accent":"#2F7BFF","accent2":"#7DB2FF","gold":"#F5B92E","rgbAccent":"125,178,255","rgbGold":"245,185,46","titleGrad":"linear-gradient(180deg,#FFFFFF 0%,#E2E8F0 52%,#94A3B8 100%)","accentGrad":"linear-gradient(180deg,#CFE1FF 0%,#4F95FF 55%,#1F5FE0 100%)"};
+const PALETTE: any = {"background":"#07080B","surface":"#14161D","textPrimary":"#FAFAFA","textSecondary":"#D4D4D8","accent":"#F59E0B","accent2":"#FB7185","gold":"#FBBF24","rgbAccent":"245,158,11","rgbGold":"251,191,36","titleGrad":"linear-gradient(180deg,#FFFFFF 0%,#F3F4F6 50%,#B8BEC9 100%)","accentGrad":"linear-gradient(180deg,#FFE58A 0%,#F59E0B 55%,#B45309 100%)"};
 const SANS = FONT_SANS;
 const MONO = FONT_MONO;
 const DEFAULT_SUBTITLE_BOTTOM = 422;
 const DEFAULT_BADGE_TEXT = "AI 辅助创作";
-const DEFAULT_END_NOTICE = "本视频由 DeepSeek Harness 创作：AI 大模型编码驱动视觉合成 · AI 编程合成配乐 + IndexTTS-2.5 语音合成";
+const DEFAULT_END_NOTICE = "本视频由 DSH Video Workbench (by Merziller) 创作：AI 大模型编码驱动视觉合成 · AI 编程合成配乐 · 纯音乐节拍卡点";
 const easeOut = Easing.bezier(0.22, 1, 0.36, 1);
 
 const PARTICLES = Array.from({ length: 34 }, (_, i) => {
@@ -63,18 +65,82 @@ function hashNum(n: number): number {
   return s - Math.floor(s);
 }
 
+// Title units: whole Latin words / numbers / URLs stay together; every CJK char or punctuation is its own unit.
+function tokenizeTitleUnits(txt: string): string[] {
+  return String(txt || '').match(/[A-Za-z0-9][\w.+%#&'’\/-]*|\s+|./gsu) || [];
+}
+
+// Approximate rendered width in CJK-character units (full-width = 1, Latin/digits ≈ 0.56, space ≈ 0.3).
+function titleUnitWidth(unit: string): number {
+  let w = 0;
+  for (const ch of unit) w += /[\u2E80-\u9FFF\uF900-\uFAFF\uFF00-\uFFEF\u3000-\u303F]/u.test(ch) ? 1 : /\s/.test(ch) ? 0.3 : 0.56;
+  return w;
+}
+
+// Word boundaries (UTF-16 offsets) from Intl.Segmenter, or null when unavailable.
+function titleWordBoundaries(txt: string): Set<number> | null {
+  try {
+    const Seg: any = (Intl as any).Segmenter;
+    if (typeof Seg !== 'function') return null;
+    const set = new Set<number>();
+    for (const seg of new Seg('zh', { granularity: 'word' }).segment(txt) as any) set.add(seg.index + seg.segment.length);
+    return set;
+  } catch {
+    return null;
+  }
+}
+
+// Balanced two-line split at a unit boundary: prefer a colon, then spaces / commas near the visual middle,
+// never split inside a Latin word or number and never start a line with closing punctuation.
 function formatBalancedTitle(rawTitle: string, maxChars = 11): string[] {
   const txt = String(rawTitle || '').trim();
   if (!txt) return [''];
   if (txt.includes('\n')) return txt.split('\n').map((s) => s.trim()).filter(Boolean);
-  if (txt.length <= maxChars) return [txt];
+  const units = tokenizeTitleUnits(txt);
+  const total = units.reduce((a, u) => a + titleUnitWidth(u), 0);
+  if (total <= maxChars) return [txt];
   const colonIdx = txt.search(/[：:]/);
   if (colonIdx > 2 && colonIdx < txt.length - 3) {
     return [txt.slice(0, colonIdx + 1).trim(), txt.slice(colonIdx + 1).trim()];
   }
-  const mid = Math.ceil(txt.length / 2);
-  return [txt.slice(0, mid).trim(), txt.slice(mid).trim()];
+  const wordBounds = titleWordBoundaries(txt);
+  let best = -1;
+  let bestScore = Infinity;
+  let acc = 0;
+  let charPos = 0;
+  for (let i = 0; i < units.length - 1; i++) {
+    acc += titleUnitWidth(units[i]);
+    charPos += units[i].length;
+    const cur = units[i];
+    const next = units[i + 1];
+    if (/^[，。、！？；：,.!?;:）)》」』】%]/u.test(next)) continue;
+    if (/[（(《「『【“‘]$/u.test(cur)) continue;
+    let score = Math.abs(acc - total / 2);
+    const overflow = Math.max(acc, total - acc) - maxChars;
+    if (overflow > 0) score += overflow * 1.5;
+    if (/[，、,；;·—]$/u.test(cur)) score -= Math.max(0.9, total * 0.18);
+    else if (/^\s+$/.test(cur) || /^\s+$/.test(next)) score -= Math.max(0.6, total * 0.08);
+    else if (wordBounds && !wordBounds.has(charPos)) score += 1.2;
+    if (score < bestScore) {
+      bestScore = score;
+      best = i;
+    }
+  }
+  if (best < 0) return [txt];
+  return [units.slice(0, best + 1).join('').trim(), units.slice(best + 1).join('').trim()].filter(Boolean);
 }
+
+// Landscape corner PiP: scale the whole scene into the lane beside the avatar so titles/media never hide under it.
+const PipSafeStage: React.FC<{ reserveX: number; onLeft: boolean; children: React.ReactNode }> = ({ reserveX, onLeft, children }) => {
+  const { width } = useVideoConfig();
+  if (!reserveX || reserveX <= 0) return <>{children}</>;
+  const k = Math.max(0.7, Math.min(1, (width - reserveX) / width));
+  return (
+    <AbsoluteFill style={{ overflow: 'hidden' }}>
+      <AbsoluteFill style={{ transform: `scale(${k})`, transformOrigin: onLeft ? 'right center' : 'left center' }}>{children}</AbsoluteFill>
+    </AbsoluteFill>
+  );
+};
 
 function getBeatPulse(tSec: number, beats: any[]): number {
   if (!Array.isArray(beats) || beats.length === 0) return 0;
@@ -93,6 +159,32 @@ function getBeatPulse(tSec: number, beats: any[]): number {
   return best;
 }
 
+const SUB_CRIMSON_RE = /(私生子|匈奴|单于|楼兰|斩首|斩杀|斩|杀过去|杀|破阵|血战|血|死|战神|战|陨落|突袭|绝杀|锋芒|交锋|伏击|重围|决战|狂奔|冲锋|最前面|王庭|灭|敌|痛|失我|悲歌|孤军|激战|铁骑)/;
+const SUB_GOLD_RE = /(霍去病|冠军侯|大将军|皇后|汉武帝|卫青|大汉|封狼居胥|饮马瀚海|禅于姑衍|河西走廊|河西|祁连山|焉支山|丝绸之路|茂陵|长安|汉军|漠北|漠南|秦始皇|项羽|霸王|中国|天下|公元前?\d+年?|前\d+年|\d+[万千百十亿]+[余多]?[人骑里年岁战级]?|\d+岁|\d+年|\d+里|\d+人|\d+级|\d+日)/;
+
+function pickSubtitleAccentColor(word: string, idx = 0): { color: string; glow: string } {
+  const w = String(word || '');
+  if (SUB_CRIMSON_RE.test(w)) {
+    return { color: '#FF3B30', glow: '0 0 18px rgba(255,59,48,0.65), 0 3px 10px rgba(0,0,0,0.98)' };
+  }
+  if (SUB_GOLD_RE.test(w)) {
+    return { color: '#FFD84D', glow: '0 0 18px rgba(255,216,77,0.58), 0 3px 10px rgba(0,0,0,0.98)' };
+  }
+  return idx % 2 === 0
+    ? { color: '#FFD84D', glow: '0 0 16px rgba(255,216,77,0.52), 0 3px 10px rgba(0,0,0,0.98)' }
+    : { color: '#FF453A', glow: '0 0 16px rgba(255,69,58,0.56), 0 3px 10px rgba(0,0,0,0.98)' };
+}
+
+function autoExtractSubHighlights(text: string): string[] {
+  const hits: string[] = [];
+  const rx = new RegExp(`${SUB_CRIMSON_RE.source}|${SUB_GOLD_RE.source}`, 'g');
+  let m: RegExpExecArray | null;
+  while ((m = rx.exec(text)) !== null) {
+    if (m[0] && !hits.includes(m[0])) hits.push(m[0]);
+  }
+  return hits.slice(0, 6);
+}
+
 function renderSubtitleSegments(rawText: string, accentWords: string[] = []): React.ReactNode {
   const clean = String(rawText || '').trim();
   if (!clean) return null;
@@ -108,16 +200,22 @@ function renderSubtitleSegments(rawText: string, accentWords: string[] = []): Re
   if (cursor < clean.length) {
     parts.push({ text: clean.slice(cursor), accent: false });
   }
-  const kwList = (Array.isArray(accentWords) ? accentWords : []).map((w) => String(w || '').trim()).filter(Boolean);
+  const explicitKws = (Array.isArray(accentWords) ? accentWords : []).map((w) => String(w || '').trim()).filter(Boolean);
+  const autoKws = autoExtractSubHighlights(clean);
+  const kwList = Array.from(new Set([...explicitKws, ...autoKws])).sort((a, b) => b.length - a.length);
   if (kwList.length === 0) {
-    return parts.map((p, pi) =>
-      p.accent ? <span key={pi} style={{ color: '#F6C26B' }}>{p.text}</span> : <span key={pi}>{p.text}</span>
-    );
+    return parts.map((p, pi) => {
+      if (!p.accent) return <span key={pi}>{p.text}</span>;
+      const sty = pickSubtitleAccentColor(p.text, pi);
+      return <span key={pi} style={{ color: sty.color, textShadow: sty.glow }}>{p.text}</span>;
+    });
   }
   const out: React.ReactNode[] = [];
+  let accentCounter = 0;
   parts.forEach((part, pi) => {
     if (part.accent) {
-      out.push(<span key={`p-${pi}`} style={{ color: '#F6C26B' }}>{part.text}</span>);
+      const sty = pickSubtitleAccentColor(part.text, accentCounter++);
+      out.push(<span key={`p-${pi}`} style={{ color: sty.color, textShadow: sty.glow }}>{part.text}</span>);
       return;
     }
     let rem = part.text;
@@ -139,12 +237,300 @@ function renderSubtitleSegments(rawText: string, accentWords: string[] = []): Re
       if (bestPos > 0) {
         out.push(<span key={`${pi}-${subIdx++}`}>{rem.slice(0, bestPos)}</span>);
       }
-      out.push(<span key={`${pi}-${subIdx++}`} style={{ color: '#F6C26B' }}>{bestKw}</span>);
+      const sty = pickSubtitleAccentColor(bestKw, accentCounter++);
+      out.push(<span key={`${pi}-${subIdx++}`} style={{ color: sty.color, textShadow: sty.glow }}>{bestKw}</span>);
       rem = rem.slice(bestPos + bestKw.length);
     }
   });
   return out;
 }
+
+/**
+ * True Timeline Keyframe Camera Rig (Pan X/Y + Punch-In/Zoom-Out + Full-Screen Combat Shake + Strobe Flash).
+ */
+function evaluateSceneCameraRig(
+  scene: any,
+  localFrame: number,
+  dur: number,
+  fps: number,
+  bp: number,
+  idx: number,
+  intensity: number,
+  txKind: string,
+) {
+  const p = Math.max(0, Math.min(1, localFrame / Math.max(1, dur - 1)));
+  const actionMode = String(scene?.actionMode || '').toLowerCase();
+  const actionEvents: any[] = Array.isArray(scene?.actionEvents) ? scene.actionEvents : [];
+  const isClashScene = actionMode === 'clash-flurry' || actionMode === 'single-clash';
+  const isCavalryScene = actionMode === 'cavalry';
+  const isDropScene = actionMode === 'drop-impact';
+  const isCleanScene = actionMode === 'clean';
+  const isCombat = isClashScene || isCavalryScene || isDropScene;
+
+  // 1. Optional explicit timeline cameraKeyframes [{ t, x, y, scale, rotate, shake, flash }]
+  let kfX = 0;
+  let kfY = 0;
+  let kfScale = 1;
+  let kfRot = 0;
+  let kfShake = 0;
+  let kfFlash = 0;
+  const kfs = Array.isArray(scene?.cameraKeyframes) ? scene.cameraKeyframes : [];
+  if (kfs.length >= 2) {
+    const sorted = [...kfs].sort((a, b) => Number(a.t || 0) - Number(b.t || 0));
+    let a = sorted[0];
+    let b = sorted[sorted.length - 1];
+    for (let i = 0; i < sorted.length - 1; i++) {
+      if (p >= Number(sorted[i].t || 0) && p <= Number(sorted[i + 1].t || 1)) {
+        a = sorted[i];
+        b = sorted[i + 1];
+        break;
+      }
+    }
+    const span = Math.max(0.001, Number(b.t || 1) - Number(a.t || 0));
+    const u = Math.max(0, Math.min(1, (p - Number(a.t || 0)) / span));
+    const eu = u * u * (3 - 2 * u);
+    kfX = Number(a.x || 0) + (Number(b.x || 0) - Number(a.x || 0)) * eu;
+    kfY = Number(a.y || 0) + (Number(b.y || 0) - Number(a.y || 0)) * eu;
+    kfScale = Number(a.scale ?? 1) + (Number(b.scale ?? 1) - Number(a.scale ?? 1)) * eu;
+    kfRot = Number(a.rotate || 0) + (Number(b.rotate || 0) - Number(a.rotate || 0)) * eu;
+    kfShake = Number(a.shake || 0) + (Number(b.shake || 0) - Number(a.shake || 0)) * eu;
+    kfFlash = Number(a.flash || 0) + (Number(b.flash || 0) - Number(a.flash || 0)) * eu;
+  } else if (intensity > 0.05) {
+    // Smooth alternating directional camera travel (pan X/Y + slow cinematic push/pull)
+    const pattern = idx % 5;
+    const travel = intensity * (isClashScene ? 0.95 : isCavalryScene ? 0.85 : 0.48);
+    if (pattern === 0) {
+      kfScale = interpolate(p, [0, 1], [1.0, 1.0 + 0.065 * travel]);
+      kfX = interpolate(p, [0, 1], [-16 * travel, 16 * travel]);
+    } else if (pattern === 1) {
+      kfScale = interpolate(p, [0, 1], [1.0 + 0.07 * travel, 1.0]);
+      kfX = interpolate(p, [0, 1], [18 * travel, -18 * travel]);
+    } else if (pattern === 2) {
+      kfScale = interpolate(p, [0, 0.5, 1], [1.01, 1.0 + 0.06 * travel, 1.02]);
+      kfY = interpolate(p, [0, 1], [10 * travel, -10 * travel]);
+    } else if (pattern === 3) {
+      kfScale = interpolate(p, [0, 1], [1.0, 1.0 + 0.055 * travel]);
+      kfY = interpolate(p, [0, 1], [-10 * travel, 10 * travel]);
+    } else {
+      kfScale = interpolate(p, [0, 0.35, 1], [1.0 + 0.075 * travel, 1.01, 1.0 + 0.04 * travel]);
+      kfX = interpolate(p, [0, 1], [-12 * travel, 12 * travel]);
+    }
+  }
+
+  // 2. EVENT-DRIVEN 0ms-LOCKED IMPACT IMPULSE (fires ONLY on real actionEvents clash/drop frames!)
+  let clashShock = 0;
+  let clashFlash = 0;
+  let clashDir = 1;
+  for (let ei = 0; ei < actionEvents.length; ei++) {
+    const ev = actionEvents[ei];
+    const k = String(ev?.kind || '');
+    const isHitEv =
+      k === 'metal_clash' ||
+      k === 'metal_clash_hi' ||
+      k === 'metal_clash_heavy' ||
+      k === 'heavy_impact' ||
+      k === 'war_drum' ||
+      k === 'hoof_stomp';
+    if (!isHitEv) continue;
+    const age = localFrame - Number(ev?.frame ?? -99);
+    if (age >= 0 && age < 10) {
+      const w = Number(ev?.intensity || 0.9) * (k === 'metal_clash_heavy' || k === 'heavy_impact' ? 1.25 : k === 'hoof_stomp' ? 0.55 : 1.0);
+      const dec = Math.exp(-age * 0.42) * w;
+      if (dec > clashShock) {
+        clashShock = dec;
+        clashDir = ei % 2 === 0 ? 1 : -1;
+      }
+      if (age < 3 && (k.startsWith('metal_clash') || k === 'heavy_impact')) {
+        const fl = (age === 0 ? 0.44 : age === 1 ? 0.22 : 0.08) * w;
+        if (fl > clashFlash) clashFlash = fl;
+      }
+    }
+  }
+
+  // Clean narrative/portrait/map scenes: ZERO jarring shake & ZERO blinding flash!
+  const cutRecoil =
+    !isCleanScene && idx > 0 && (txKind === 'zoom-punch' || txKind === 'flash-cut' || txKind === 'slash-wipe') && localFrame < 8
+      ? Math.exp(-localFrame * 0.42) * 0.72
+      : 0;
+  const gallopBounce = isCavalryScene ? Math.max(0, bp - 0.5) * 0.55 : 0;
+  const shakePower = isCleanScene
+    ? kfShake * intensity
+    : (clashShock * 1.35 + cutRecoil * 0.65 + gallopBounce + kfShake) * Math.max(0.5, intensity);
+
+  const shakeX = shakePower * Math.sin(localFrame * 6.9 + idx * 1.7) * 14.0 * clashDir;
+  const shakeY = shakePower * Math.cos(localFrame * 7.5 + idx * 2.3) * 10.0;
+  const shakeRot = shakePower * Math.sin(localFrame * 5.8 + idx) * 1.15;
+
+  const punchZoom =
+    clashShock * 0.085 +
+    (cutRecoil > 0 ? cutRecoil * 0.065 : 0) +
+    (isCleanScene ? Math.max(0, bp - 0.65) * 0.015 : Math.max(0, bp - 0.55) * 0.025);
+  const totalScale = Math.max(1.0, kfScale + punchZoom);
+
+  const cutStrobe =
+    !isCleanScene && idx > 0 && txKind === 'flash-cut' && localFrame < 4
+      ? (localFrame === 0 ? 0.38 : localFrame === 1 ? 0.18 : 0.06)
+      : 0;
+  const flashAlpha = Math.min(0.56, Math.max(kfFlash, clashFlash, cutStrobe));
+  const flashColor = clashFlash > 0.05 ? '#FFE6B8' : '#FFFFFF';
+
+  return {
+    tx: kfX + shakeX,
+    ty: kfY + shakeY,
+    scale: totalScale,
+    rotate: kfRot + shakeRot,
+    flashAlpha,
+    flashColor,
+    isCombat,
+  };
+}
+
+/**
+ * Frame-Exact Visual Combat Clash Overlay (0ms triple-locked with scene.actionEvents audio clashes!).
+ * Renders golden-white crescent blade slash arcs + blinding steel spark stars + directional sparks
+ * + synchronized crimson 斩 N kill-streak counter ONLY at exact metal_clash* frames.
+ */
+const ActionBeatClashOverlay: React.FC<{
+  scene: any;
+  localFrame: number;
+  width: number;
+  height: number;
+}> = ({ scene, localFrame, width, height }) => {
+  const actionEvents: any[] = Array.isArray(scene?.actionEvents) ? scene.actionEvents : [];
+  const clashEvents = actionEvents.filter((ev) => {
+    const k = String(ev?.kind || '');
+    return k === 'metal_clash' || k === 'metal_clash_hi' || k === 'metal_clash_heavy';
+  });
+  if (clashEvents.length === 0) return null;
+
+  // Kill counter: a flurry shot, or any clash shot continuing a melee run (killStep is cumulative across cuts)
+  const isFlurry =
+    (String(scene?.actionMode || '') === 'clash-flurry' && clashEvents.length >= 2) ||
+    clashEvents.some((ev) => Number(ev?.killStep || 0) >= 2);
+  let currentKillStep = 0;
+  let lastKillAge = 999;
+  for (let i = 0; i < clashEvents.length; i++) {
+    const ev = clashEvents[i];
+    const age = localFrame - Number(ev?.frame ?? 999);
+    if (age >= 0) {
+      currentKillStep = Number(ev?.killStep || i + 1);
+      lastKillAge = age;
+    }
+  }
+
+  return (
+    <AbsoluteFill style={{ pointerEvents: 'none', zIndex: 22 }}>
+      <svg viewBox="0 0 1920 1080" width="100%" height="100%" preserveAspectRatio="xMidYMid slice">
+        {clashEvents.map((ev, ci) => {
+          const age = localFrame - Number(ev?.frame ?? -99);
+          if (age < 0 || age > 9) return null;
+          const isHeavy = ev?.kind === 'metal_clash_heavy';
+          const isHi = ev?.kind === 'metal_clash_hi';
+          const t = age / 9;
+          const alpha = Math.pow(1 - t, 1.35);
+          const scale = (isHeavy ? 1.18 : 0.92) * (0.72 + Math.min(1, age / 2.2) * 0.42);
+          // Alternate impact centers slightly around the combat zone for dynamic fencing rhythm
+          const cx = 960 + (ci % 3 === 0 ? -70 : ci % 3 === 1 ? 95 : 15);
+          const cy = 515 + (ci % 2 === 0 ? -38 : 34);
+          const angle = isHeavy ? -18 : isHi ? 34 : -32 + (ci % 3) * 24;
+          return (
+            <g key={ci} transform={`translate(${cx} ${cy}) rotate(${angle}) scale(${scale.toFixed(3)})`} opacity={alpha.toFixed(3)}>
+              {/* Razor Golden-White Crescent Blade Slash Arc */}
+              <path
+                d="M -360 110 Q -40 -145 370 -40 Q 20 -58 -360 110 Z"
+                fill={isHeavy ? '#FFF8E0' : '#FFE8A3'}
+                opacity={Math.max(0, 1 - t * 1.15)}
+              />
+              <path
+                d="M -375 126 Q -40 -168 395 -46"
+                fill="none"
+                stroke="#FF3B30"
+                strokeWidth={isHeavy ? 13 : 8}
+                strokeLinecap="round"
+                opacity={Math.max(0, 0.92 - t)}
+              />
+              {isHeavy ? (
+                <path
+                  d="M -290 -130 Q 10 25 320 120 Q 15 65 -290 -130 Z"
+                  fill="#FFF2C6"
+                  opacity={Math.max(0, 0.95 - t * 1.1)}
+                />
+              ) : null}
+              {/* Blinding 8-Point Forged-Steel Collision Star */}
+              <path
+                d="M 0 -135 L 14 -24 L 96 -78 L 26 -10 L 148 0 L 26 12 L 92 80 L 14 24 L 0 135 L -14 24 L -94 78 L -26 12 L -148 0 L -26 -10 L -96 -78 L -14 -24 Z"
+                fill="#FFFFFF"
+                opacity={age < 4 ? 0.98 : Math.max(0, 0.7 - t)}
+              />
+              <circle cx="0" cy="0" r={36 + age * 14} fill="none" stroke="#FFD84D" strokeWidth={Math.max(1.5, 7 - age * 0.7)} opacity={Math.max(0, 0.85 - t)} />
+              {/* 14 Directional Flying Steel Sparks & Crimson Splash Embers */}
+              {Array.from({ length: 14 }, (_, si) => {
+                const a = (si / 14) * Math.PI * 2 + ci * 0.7;
+                const dist = (28 + (si % 4) * 18) + age * (24 + (si % 3) * 14);
+                const x1 = Math.cos(a) * dist;
+                const y1 = Math.sin(a) * dist;
+                const len = 18 + (si % 3) * 14;
+                const x2 = x1 - Math.cos(a) * len;
+                const y2 = y1 - Math.sin(a) * len;
+                return (
+                  <line
+                    key={si}
+                    x1={x1.toFixed(1)}
+                    y1={y1.toFixed(1)}
+                    x2={x2.toFixed(1)}
+                    y2={y2.toFixed(1)}
+                    stroke={si % 3 === 0 ? '#FF3B30' : si % 2 === 0 ? '#FFFFFF' : '#FFD84D'}
+                    strokeWidth={si % 3 === 0 ? 5.5 : 3.2}
+                    strokeLinecap="round"
+                  />
+                );
+              })}
+            </g>
+          );
+        })}
+      </svg>
+      {/* Synchronized Kinetic Crimson Kill-Streak Counter (斩 1 -> 斩 2 -> 斩 3 ...) */}
+      {isFlurry && currentKillStep > 0 ? (
+        <div
+          style={{
+            position: 'absolute',
+            top: Math.round(height * 0.088),
+            right: Math.round(width * 0.045),
+            display: 'inline-flex',
+            alignItems: 'baseline',
+            gap: 10,
+            transform: `scale(${(1 + Math.exp(-lastKillAge * 0.45) * 0.34).toFixed(3)})`,
+            transformOrigin: 'right center',
+          }}
+        >
+          <span
+            style={{
+              fontFamily: FONT_SERIF,
+              fontSize: Math.round(height * 0.044),
+              fontWeight: 900,
+              color: '#FFE6C4',
+              textShadow: '0 3px 14px rgba(0,0,0,0.95)',
+            }}
+          >
+            斩
+          </span>
+          <span
+            style={{
+              fontFamily: FONT_SERIF,
+              fontSize: Math.round(height * 0.072),
+              fontWeight: 900,
+              color: '#FF3B30',
+              textShadow: '0 0 22px rgba(255,59,48,0.82), 0 4px 14px rgba(0,0,0,0.98)',
+              lineHeight: 1,
+            }}
+          >
+            {currentKillStep}
+          </span>
+        </div>
+      ) : null}
+    </AbsoluteFill>
+  );
+};
 
 const MediaTile: React.FC<{
   media: any;
@@ -153,6 +539,8 @@ const MediaTile: React.FC<{
   scaleBoost?: number;
   fitMode?: 'cover' | 'contain';
 }> = ({ media, progress, isBlur, scaleBoost = 1, fitMode = 'cover' }) => {
+  const localF = useCurrentFrame();
+  const { fps: tileFps } = useVideoConfig();
   if (!media?.path) return null;
   const rel = String(media.path).replace(/^\/+/, '').replace(/\\/g, '/');
   const motion = media.motion || 'zoom-in';
@@ -179,6 +567,16 @@ const MediaTile: React.FC<{
     filter: isBlur ? 'blur(26px) brightness(0.32) saturate(1.25)' : undefined,
   };
   if (isVid) {
+    const regMap: Record<string, any> = (globalThis as any).__DSH_MEDIA_DIMS || {};
+    const clipSec = Number(media.durationSec || regMap[rel]?.durationSec || 0);
+    const safeEndF = clipSec > 0.2 ? Math.max(4, Math.floor((clipSec - 0.14) * Math.max(1, tileFps || 30))) : 0;
+    if (safeEndF > 0 && localF >= safeEndF) {
+      return (
+        <Freeze frame={Math.max(0, safeEndF - 1)}>
+          <OffthreadVideo src={staticFile(rel)} style={style} muted />
+        </Freeze>
+      );
+    }
     return <OffthreadVideo src={staticFile(rel)} style={style} muted />;
   }
   return <Img src={staticFile(rel)} style={style} />;
@@ -296,6 +694,10 @@ const HighlightsRow: React.FC<{
   );
 };
 
+function hydratedThemeIsLight(scene: any, genreName: string): boolean {
+  return scene?.windowTheme === 'light' || genreName === 'ui-tutorial';
+}
+
 const SceneStage: React.FC<{
   scene: any;
   idx: number;
@@ -318,7 +720,37 @@ const SceneStage: React.FC<{
   const txKind = scene.transition || 'iris-circle';
   const layout = scene.layout || (idx === 0 ? '3d-stage-opener' : idx === total - 1 ? 'radial-climax' : 'media-split-motion');
 
-  const CustomSceneComp = CUSTOM_SCENE_MAP && scene?.id ? CUSTOM_SCENE_MAP[scene.id] : undefined;
+  const CustomSceneComp = CUSTOM_SCENE_MAP && scene?.id && !scene?.useBuiltinLayout ? CUSTOM_SCENE_MAP[scene.id] : undefined;
+  const visual3dMode = String((scriptData as any)?.visual3dMode || 'auto').toLowerCase();
+  const enable3dStage = visual3dMode !== 'off';
+  const sceneThreePreset =
+    scene.threePreset ||
+    scene?.stageSpec?.threePreset ||
+    THREE_STAGE_PRESETS[idx % THREE_STAGE_PRESETS.length];
+
+  const genreName = String((scriptData as any)?.genre || '').toLowerCase();
+  const narrationModeStr = String((scriptData as any)?.narrationMode || 'tts').toLowerCase();
+  const isBeatEnergyVideo =
+    narrationModeStr === 'subtitle-mv' ||
+    narrationModeStr === 'tts-beat-sync' ||
+    genreName === 'history-theater' ||
+    genreName === 'mv-lyric';
+  const isHistoricalEpic = genreName === 'history-theater' || genreName === 'mv-lyric';
+  const rawEffectiveTx =
+    idx > 0 && (!txKind || txKind === 'cut') && isBeatEnergyVideo
+      ? ['cut', 'flash-cut', 'slash-wipe', 'zoom-punch'][idx % 4]
+      : txKind;
+  // BAN cyberpunk glitch-cut & cartoon iris-circle in historical/epic videos!
+  const effectiveTxKind =
+    isHistoricalEpic && (rawEffectiveTx === 'glitch-cut' || rawEffectiveTx === 'iris-circle')
+      ? (scene?.actionMode === 'clash-flurry' ? 'slash-wipe' : scene?.actionMode === 'cavalry' ? 'zoom-punch' : 'cut')
+      : rawEffectiveTx;
+
+  const hasSceneVisualMedia =
+    (Array.isArray(scene.media) && scene.media.length > 0) ||
+    (Array.isArray(scene.poolMedia) && scene.poolMedia.length > 0) ||
+    Boolean(scene.mediaPath);
+
   if (CustomSceneComp) {
     const publicAssetFiles =
       Array.isArray(scene.publicAssetFiles) && scene.publicAssetFiles.length > 0
@@ -330,12 +762,61 @@ const SceneStage: React.FC<{
             : scene.mediaPath
               ? [String(scene.mediaPath).replace(/^[/\\]+/, '').replace(/\\/g, '/')]
               : [];
-    const hydratedScene = { ...scene, publicAssetFiles };
+    const isLightCustom = hydratedThemeIsLight(scene, genreName);
+    const allowTechHudOverlay =
+      visual3dMode === 'on' &&
+      (!genreName || genreName === 'code-animation' || genreName === 'product-promo' || genreName === 'data-story');
+    const hydratedScene = {
+      ...scene,
+      genre: (scriptData as any)?.genre || '',
+      narrationMode: narrationModeStr,
+      publicAssetFiles,
+      threePreset: sceneThreePreset,
+    };
+    const audioCamIntensity = Number((scriptData as any)?.audioProfile?.cameraBeatIntensity);
+    const resolvedCamIntensity = Number.isFinite(audioCamIntensity)
+      ? Math.max(0, Math.min(1.2, audioCamIntensity))
+      : isLightCustom
+        ? 0
+        : isBeatEnergyVideo
+          ? 1.05
+          : beats.length > 0
+            ? 0.36
+            : 0;
+    const applyBeatCamera = !isLightCustom && resolvedCamIntensity > 0.02 && (isBeatEnergyVideo || beats.length > 0 || Array.isArray(scene.cameraKeyframes));
+    const camRig = applyBeatCamera
+      ? evaluateSceneCameraRig(scene, localFrame, dur, fps, bp, idx, resolvedCamIntensity, effectiveTxKind)
+      : { tx: 0, ty: 0, scale: 1, rotate: 0, flashAlpha: 0, flashColor: '#FFFFFF', isCombat: false };
     return (
-      <AbsoluteFill style={{ overflow: 'hidden', backgroundColor: PALETTE.background }}>
-        <CustomSceneComp scene={hydratedScene} idx={idx} total={total} beats={beats} />
+      <AbsoluteFill style={{ overflow: 'hidden', backgroundColor: isLightCustom ? '#F4F7FB' : PALETTE.background }}>
+        <AbsoluteFill
+          style={
+            applyBeatCamera
+              ? {
+                  transform: `translate3d(${camRig.tx.toFixed(1)}px, ${camRig.ty.toFixed(1)}px, 0) rotate(${camRig.rotate.toFixed(2)}deg) scale(${camRig.scale.toFixed(4)})`,
+                  transformOrigin: 'center center',
+                }
+              : undefined
+          }
+        >
+          <CustomSceneComp scene={hydratedScene} idx={idx} total={total} beats={beats} />
+          <ActionBeatClashOverlay scene={hydratedScene} localFrame={localFrame} width={width} height={height} />
+        </AbsoluteFill>
+        {camRig.flashAlpha > 0.01 ? (
+          <AbsoluteFill style={{ backgroundColor: camRig.flashColor, opacity: camRig.flashAlpha, pointerEvents: 'none', zIndex: 25, mixBlendMode: 'screen' }} />
+        ) : null}
+        {allowTechHudOverlay ? (
+          <HudTelemetryOverlay
+            accentColor={PALETTE.accent}
+            goldColor={PALETTE.gold || PALETTE.accent2}
+            beatPulse={bp}
+            sceneIndex={idx}
+            totalScenes={total}
+            opacity={0.46}
+          />
+        ) : null}
         <SceneTransitionOverlay
-          txKind={txKind}
+          txKind={effectiveTxKind}
           localFrame={localFrame}
           dur={dur}
           accentColor={PALETTE.accent}
@@ -346,12 +827,29 @@ const SceneStage: React.FC<{
     );
   }
 
-  if (layout === 'narrative-diorama') {
+  const useNarrativeDioramaFallback =
+    layout === 'narrative-diorama' ||
+    Boolean(scene.stageSpec) ||
+    ((genreName === 'history-theater' || genreName === 'mv-lyric') && !hasSceneVisualMedia);
+
+  if (useNarrativeDioramaFallback) {
+    const dioramaRig = evaluateSceneCameraRig(scene, localFrame, dur, fps, bp, idx, isBeatEnergyVideo ? 1.05 : 0.65, effectiveTxKind);
     return (
       <AbsoluteFill style={{ overflow: 'hidden', backgroundColor: PALETTE.background }}>
-        <NarrativeDioramaStage scene={scene} idx={idx} total={total} beats={beats} />
+        <AbsoluteFill
+          style={{
+            transform: `translate3d(${dioramaRig.tx.toFixed(1)}px, ${dioramaRig.ty.toFixed(1)}px, 0) rotate(${dioramaRig.rotate.toFixed(2)}deg) scale(${dioramaRig.scale.toFixed(4)})`,
+            transformOrigin: 'center center',
+          }}
+        >
+          <NarrativeDioramaStage scene={scene} idx={idx} total={total} beats={beats} />
+          <ActionBeatClashOverlay scene={scene} localFrame={localFrame} width={width} height={height} />
+        </AbsoluteFill>
+        {dioramaRig.flashAlpha > 0.01 ? (
+          <AbsoluteFill style={{ backgroundColor: dioramaRig.flashColor, opacity: dioramaRig.flashAlpha, pointerEvents: 'none', zIndex: 25, mixBlendMode: 'screen' }} />
+        ) : null}
         <SceneTransitionOverlay
-          txKind={txKind}
+          txKind={effectiveTxKind}
           localFrame={localFrame}
           dur={dur}
           accentColor={PALETTE.accent}
@@ -375,14 +873,15 @@ const SceneStage: React.FC<{
   const highlights: string[] = Array.isArray(scene.highlights) ? scene.highlights.filter(Boolean).slice(0, 3) : [];
   const sceneTag = String(scene.tag || `0${idx + 1}`);
 
-  // Impact shake & punch camera (restrained on clean UI showcase layouts)
-  const isHeavyImpact = ['kinetic-impact', 'radial-climax', '3d-stage-opener', 'mosaic-pulse-wall'].includes(layout);
+  // Impact shake, punch camera & Beat-Synced Spring Physics (spring + interpolate + harmonic recoil)
+  const isHeavyImpact = ['kinetic-impact', 'radial-climax', '3d-stage-opener', 'mosaic-pulse-wall', 'vibecoding-spring-stage', 'svg-architecture-flow', 'hud-telemetry-dashboard'].includes(layout);
+  const springPhys = computeBeatSpring(localFrame, fps, beats, { delayFrames: 0, beatBoost: isHeavyImpact ? 1.15 : 0.75 });
   const impactDecay = isHeavyImpact && localFrame < 12 ? Math.exp(-localFrame * 0.3) : 0;
   const shakeX = (hashNum(absFrame * 1.3 + 7) - 0.5) * 12 * impactDecay;
-  const shakeY = (hashNum(absFrame * 2.1 + 19) - 0.5) * 9 * impactDecay;
+  const shakeY = (hashNum(absFrame * 2.1 + 19) - 0.5) * 9 * impactDecay + springPhys.translateY * 0.24;
   const punchZoom = isHeavyImpact && txKind === 'zoom-punch' && localFrame < 12 ? interpolate(localFrame, [0, 12], [1.1, 1], { easing: easeOut }) : 1;
-  const beatZoom = 1 + bp * (isHeavyImpact ? 0.012 : 0.004);
-  const rgbSplit = (txKind === 'glitch-cut' && localFrame < 14 ? 7 * (1 - localFrame / 14) : 0) + impactDecay * 3.5;
+  const beatZoom = (0.96 + springPhys.enterSpring * 0.04) + bp * (isHeavyImpact ? 0.014 : 0.005) + springPhys.beatKick * 0.022;
+  const rgbSplit = (txKind === 'glitch-cut' && localFrame < 14 ? 7 * (1 - localFrame / 14) : 0) + impactDecay * 3.5 + springPhys.rgbSplitPx * 0.35;
 
   const enterFade = interpolate(localFrame, [0, 8], [0, 1], { extrapolateRight: 'clamp' });
   const exitFade = interpolate(localFrame, [Math.max(0, dur - 8), dur], [1, 0], { extrapolateLeft: 'clamp' });
@@ -424,6 +923,18 @@ const SceneStage: React.FC<{
             background: `radial-gradient(circle at 50% 42%, rgba(${PALETTE.rgbAccent || '60,140,255'}, ${0.16 + bp * 0.08}), transparent 58%), radial-gradient(circle at 15% 82%, rgba(${PALETTE.rgbGold || '245,185,46'}, 0.1), transparent 46%)`,
           }}
         />
+
+        {/* Three.js 3D Vibecoding Spatial Stage */}
+        {enable3dStage ? (
+          <ThreeCyberStage
+            preset={sceneThreePreset}
+            primaryColor={PALETTE.accent}
+            secondaryColor={PALETTE.gold || PALETTE.accent2}
+            beatPulse={bp}
+            opacity={primary ? 0.58 : 0.86}
+            seed={idx + 1}
+          />
+        ) : null}
 
         {/* Ambient Floating Particles & Dot Grid */}
         <AbsoluteFill style={{ pointerEvents: 'none' }}>
@@ -660,8 +1171,8 @@ const SceneStage: React.FC<{
           </AbsoluteFill>
         ) : null}
 
-        {/* LAYOUT 3: kinetic-impact */}
-        {layout === 'kinetic-impact' ? (
+        {/* LAYOUT 3: kinetic-impact (also safe fallback for freeform-stage / custom layouts when no CustomSceneComp override is present) */}
+        {layout === 'kinetic-impact' || !['3d-stage-opener', 'media-split-motion', 'mosaic-pulse-wall', 'compare-dual', 'radial-climax', 'card-fan-opener', 'app-focus-shot', 'workflow-steps', 'split-wipe-compare', 'metric-dashboard', 'svg-architecture-flow', 'hud-telemetry-dashboard', 'vibecoding-spring-stage', 'multi-window-trio', 'narrative-diorama'].includes(layout) ? (
           <AbsoluteFill style={{ justifyContent: 'center', alignItems: 'center', padding: '0 130px 60px' }}>
             {/* Framing Light Rails */}
             <div
@@ -1015,42 +1526,43 @@ const SceneStage: React.FC<{
           const splitMode = scene.windowLayout === 'split' && !isPortrait;
           const brandLogo = scene.brandMark || (scriptData as any)?.brandMark || '';
           const loupe = scene.loupe || null;
+          const isLightUi = scene.windowTheme === 'light' || String((scriptData as any)?.genre || '') === 'ui-tutorial';
           return (
-            <AbsoluteFill style={{ padding: isPortrait ? '100px 36px 250px' : '74px 68px 158px', display: 'flex', flexDirection: splitMode ? 'row' : 'column', alignItems: 'center', justifyContent: 'center', gap: splitMode ? 42 : 16 }}>
+            <AbsoluteFill style={{ padding: isPortrait ? '100px 36px 250px' : isLightUi ? '34px 44px 136px' : '74px 68px 158px', background: isLightUi ? 'linear-gradient(155deg, #F8FAFC 0%, #EEF4FF 100%)' : undefined, display: 'flex', flexDirection: splitMode ? 'row' : 'column', alignItems: 'center', justifyContent: 'center', gap: splitMode ? 42 : 12 }}>
               {splitMode ? (
                 <div style={{ flex: '0 0 34%', display: 'flex', flexDirection: 'column', alignItems: 'flex-start' }}>
-                  <div style={{ padding: '6px 14px', borderRadius: 999, background: `rgba(${PALETTE.rgbAccent || '69,209,178'}, 0.16)`, border: `1px solid ${PALETTE.accent}`, color: PALETTE.accent, fontFamily: MONO, fontSize: 15, fontWeight: 700, marginBottom: 14 }}>
+                  <div style={{ padding: '6px 14px', borderRadius: 999, background: isLightUi ? 'rgba(37, 99, 235, 0.1)' : `rgba(${PALETTE.rgbAccent || '69,209,178'}, 0.16)`, border: `1px solid ${isLightUi ? '#2563EB' : PALETTE.accent}`, color: isLightUi ? '#1D4ED8' : PALETTE.accent, fontFamily: MONO, fontSize: 15, fontWeight: 700, marginBottom: 14 }}>
                     {scene.kicker || sceneTag}
                   </div>
                   <KineticHeadline lines={titleLines} localFrame={localFrame} fps={fps} fontSize={48} align="left" rgbSplit={rgbSplit} />
                   <HighlightsRow highlights={highlights} localFrame={localFrame} fps={fps} align="left" />
                 </div>
               ) : (
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: isPortrait ? '100%' : '86%', maxWidth: 1420 }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: isPortrait ? '100%' : isLightUi ? '95%' : '86%', maxWidth: isLightUi ? 1680 : 1420 }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-                    <span style={{ padding: '5px 14px', borderRadius: 999, background: `rgba(${PALETTE.rgbAccent || '69,209,178'}, 0.16)`, border: `1px solid ${PALETTE.accent}88`, color: PALETTE.accent, fontFamily: MONO, fontSize: 15, fontWeight: 800 }}>
+                    <span style={{ padding: '5px 14px', borderRadius: 999, background: isLightUi ? 'rgba(37, 99, 235, 0.1)' : `rgba(${PALETTE.rgbAccent || '69,209,178'}, 0.16)`, border: `1px solid ${isLightUi ? '#3B82F688' : PALETTE.accent + '88'}`, color: isLightUi ? '#1D4ED8' : PALETTE.accent, fontFamily: MONO, fontSize: 15, fontWeight: 800 }}>
                       {scene.kicker || sceneTag}
                     </span>
-                    <span style={{ fontFamily: SANS, fontSize: isPortrait ? 26 : 32, fontWeight: 900, color: PALETTE.textPrimary }}>
+                    <span style={{ fontFamily: SANS, fontSize: isPortrait ? 26 : 32, fontWeight: 900, color: isLightUi ? '#0F172A' : PALETTE.textPrimary }}>
                       {scene.title}
                     </span>
                   </div>
                   {highlights.length ? (
-                    <span style={{ fontFamily: SANS, fontSize: 18, fontWeight: 700, color: PALETTE.gold || PALETTE.accent2 }}>
+                    <span style={{ fontFamily: SANS, fontSize: 18, fontWeight: 700, color: isLightUi ? '#0284C7' : PALETTE.gold || PALETTE.accent2 }}>
                       {highlights.join(' · ')}
                     </span>
                   ) : null}
                 </div>
               )}
 
-              <div style={{ flex: 1, width: isPortrait ? '100%' : splitMode ? '64%' : '86%', maxWidth: splitMode ? 1140 : 1420, height: isPortrait ? 640 : 730, position: 'relative' }}>
+              <div style={{ flex: 1, width: isPortrait ? '100%' : splitMode ? '64%' : isLightUi ? '95%' : '86%', maxWidth: splitMode ? 1140 : isLightUi ? 1680 : 1420, height: isPortrait ? 640 : isLightUi ? 820 : 730, position: 'relative' }}>
                 <AppWindow
                   title={scene.windowTitle || scene.title}
                   kicker={scene.windowBadge || scene.kicker || sceneTag}
                   brandMark={brandLogo}
                   accentColor={PALETTE.accent}
                   goldColor={PALETTE.gold || PALETTE.accent2}
-                  theme={scene.windowTheme === 'light' ? 'light' : 'dark'}
+                  theme={isLightUi ? 'light' : 'dark'}
                   style={{ width: '100%', height: '100%' }}
                 >
                   {primary ? (
@@ -1058,6 +1570,7 @@ const SceneStage: React.FC<{
                       src={primary.path}
                       cams={scene.cams}
                       marks={scene.marks}
+                      cursors={scene.cursors}
                       mediaWidth={Number(primary.width || 0)}
                       mediaHeight={Number(primary.height || 0)}
                       accentColor={PALETTE.accent}
@@ -1218,13 +1731,99 @@ const SceneStage: React.FC<{
               </div>
 
               <div style={{ flex: 1, width: isPortrait ? '100%' : 'auto', height: isPortrait ? 450 : 690 }}>
-                <AppWindow title={scene.windowTitle || scene.title} kicker={scene.windowBadge || 'ENGINE'} brandMark={brandLogo} accentColor={PALETTE.accent} goldColor={PALETTE.gold || PALETTE.accent2} style={{ width: '100%', height: '100%' }}>
-                  {primary ? <FocusShot src={primary.path} cams={scene.cams} marks={scene.marks} mediaWidth={Number(primary.width || 0)} mediaHeight={Number(primary.height || 0)} accentColor={PALETTE.accent} goldColor={PALETTE.gold || PALETTE.accent2} /> : null}
-                </AppWindow>
+                {primary ? (
+                  <AppWindow title={scene.windowTitle || scene.title} kicker={scene.windowBadge || 'ENGINE'} brandMark={brandLogo} accentColor={PALETTE.accent} goldColor={PALETTE.gold || PALETTE.accent2} theme={scene.windowTheme === 'light' || String((scriptData as any)?.genre || '') === 'ui-tutorial' ? 'light' : 'dark'} style={{ width: '100%', height: '100%' }}>
+                    <FocusShot src={primary.path} cams={scene.cams} marks={scene.marks} cursors={scene.cursors} mediaWidth={Number(primary.width || 0)} mediaHeight={Number(primary.height || 0)} accentColor={PALETTE.accent} goldColor={PALETTE.gold || PALETTE.accent2} />
+                  </AppWindow>
+                ) : (
+                  <div style={{ position: 'relative', width: '100%', height: '100%' }}>
+                    <SvgArchitectureDiagram
+                      title={scene.windowTitle || '系统核心拓扑'}
+                      kicker={scene.windowBadge || 'SVG TOPOLOGY // SPRING'}
+                      nodes={highlights.length >= 2 ? highlights : scene.subChunks || [scene.title]}
+                      topology="neural-pipeline"
+                      accentColor={PALETTE.accent}
+                      goldColor={PALETTE.gold || PALETTE.accent2}
+                      beatPulse={bp}
+                      seed={idx + 1}
+                    />
+                  </div>
+                )}
               </div>
             </AbsoluteFill>
           );
         })() : null}
+
+        {/* LAYOUT 13: svg-architecture-flow (Opus 5.5 Dynamic SVG Architecture Topology + Spring Physics) */}
+        {layout === 'svg-architecture-flow' ? (() => {
+          const archNodes =
+            Array.isArray(scene.steps) && scene.steps.length >= 3
+              ? scene.steps.map((s: any) => s?.title || s?.label || String(s))
+              : highlights.length >= 3
+                ? [scene.title, ...highlights]
+                : Array.isArray(scene.subChunks) && scene.subChunks.length >= 2
+                  ? [scene.title, ...scene.subChunks, ...highlights]
+                  : [scene.title, ...highlights, 'Three.js 3D 空间', 'SVG 动态拓扑', 'Spring 弹簧同步'];
+          return (
+            <BeatSpringPhysicsRig beats={beats} beatBoost={1.1}>
+              <SvgArchitectureDiagram
+                title={scene.headline || scene.title}
+                kicker={scene.kicker || `ARCH_TOPOLOGY // SCENE 0${idx + 1}`}
+                nodes={archNodes}
+                topology={scene.archTopology || 'auto'}
+                accentColor={PALETTE.accent}
+                goldColor={PALETTE.gold || PALETTE.accent2}
+                beatPulse={bp}
+                seed={idx + 1}
+              />
+            </BeatSpringPhysicsRig>
+          );
+        })() : null}
+
+        {/* LAYOUT 14: hud-telemetry-dashboard (Opus 5.5 HUD Data Panels + Live Code Stream + SVG Ring/Spline Charts) */}
+        {layout === 'hud-telemetry-dashboard' ? (
+          <BeatSpringPhysicsRig beats={beats} beatBoost={1.0}>
+            <HudDataDashboard
+              title={scene.headline || scene.title}
+              kicker={scene.kicker || `HUD_TELEMETRY // SCENE 0${idx + 1}`}
+              highlights={highlights}
+              metrics={scene.metrics}
+              codeLines={scene.codeLines}
+              accentColor={PALETTE.accent}
+              goldColor={PALETTE.gold || PALETTE.accent2}
+              beatPulse={bp}
+              seed={idx + 1}
+            />
+          </BeatSpringPhysicsRig>
+        ) : null}
+
+        {/* LAYOUT 15: vibecoding-spring-stage (Opus 5.5 Radial Hub SVG + Spring Physics + HUD Telemetry) */}
+        {layout === 'vibecoding-spring-stage' ? (
+          <BeatSpringPhysicsRig beats={beats} beatBoost={1.3}>
+            <SvgArchitectureDiagram
+              title={scene.headline || scene.title}
+              kicker={scene.kicker || `VIBECODING_SPRING // SCENE 0${idx + 1}`}
+              nodes={[scene.title, ...highlights, ...(Array.isArray(scene.subChunks) ? scene.subChunks : [])]}
+              topology="radial-hub"
+              accentColor={PALETTE.accent}
+              goldColor={PALETTE.gold || PALETTE.accent2}
+              beatPulse={bp}
+              seed={idx + 3}
+            />
+          </BeatSpringPhysicsRig>
+        ) : null}
+
+        {/* Vibecoding Broadcast HUD Telemetry Frame Overlay */}
+        {enable3dStage ? (
+          <HudTelemetryOverlay
+            accentColor={PALETTE.accent}
+            goldColor={PALETTE.gold || PALETTE.accent2}
+            beatPulse={bp}
+            sceneIndex={idx}
+            totalScenes={total}
+            opacity={0.72}
+          />
+        ) : null}
 
         {/* LAYOUT 12: multi-window-trio */}
         {layout === 'multi-window-trio' ? (() => {
@@ -1291,11 +1890,48 @@ const SceneStage: React.FC<{
   );
 };
 
+// Opt-in camera motion blur (@remotion/motion-blur). Default OFF: every sample re-renders the whole scene,
+// so render cost grows ~linearly with samples. Enable globally via script.motionBlur = { enabled: true, shutterAngle, samples }
+// or per scene via scene.motionBlur (true/false or an object; a scene object enables blur unless enabled === false,
+// and scene values override the global ones).
+type MotionBlurSpec = { shutterAngle: number; samples: number };
+function normalizeMotionBlurValue(v: any): any {
+  if (v === true) return { enabled: true };
+  if (v === false) return { enabled: false };
+  return v && typeof v === 'object' ? v : null;
+}
+function resolveSceneMotionBlur(scene: any): MotionBlurSpec | null {
+  const sData: any = scriptData;
+  const globalCfg = normalizeMotionBlurValue(sData?.motionBlur);
+  const sceneCfg = normalizeMotionBlurValue(scene?.motionBlur);
+  const merged: any = { ...(globalCfg || {}), ...(sceneCfg || {}) };
+  if (sceneCfg && sceneCfg.enabled === undefined) merged.enabled = true;
+  if (merged.enabled !== true) return null;
+  const angleRaw = Number(merged.shutterAngle);
+  const samplesRaw = Math.round(Number(merged.samples));
+  const shutterAngle = Number.isFinite(angleRaw) ? Math.min(360, Math.max(0, angleRaw)) : 180;
+  const maxSamples = sData?.lowSpecSafe ? 6 : 16;
+  const samples = Number.isFinite(samplesRaw) ? Math.min(maxSamples, Math.max(2, samplesRaw)) : Math.min(maxSamples, 8);
+  if (shutterAngle <= 0) return null;
+  return { shutterAngle, samples };
+}
+const SceneMotionBlur: React.FC<{ scene: any; children: React.ReactNode }> = ({ scene, children }) => {
+  const spec = resolveSceneMotionBlur(scene);
+  if (!spec) return <>{children}</>;
+  return (
+    <CameraMotionBlur shutterAngle={spec.shutterAngle} samples={spec.samples}>
+      {children}
+    </CameraMotionBlur>
+  );
+};
+
 export const VideoComposition: React.FC = () => {
   const frame = useCurrentFrame();
   const { fps, durationInFrames, width, height } = useVideoConfig();
   const isPortrait = width < height;
   const sData: any = scriptData;
+  (globalThis as any).__DSH_LOW_SPEC_SAFE = Boolean(sData?.lowSpecSafe);
+  (globalThis as any).__DSH_MEDIA_DIMS = { ...{"assets/images/image-ui-01-warroom-052c.png":{"width":2880,"height":1840,"type":"image"},"assets/edited/image-ui-01-warroom-052c-edited.png":{"width":2880,"height":1840,"type":"image"},"assets/images/image-ui-02-llm-modal-208a.png":{"width":2880,"height":1840,"type":"image"},"assets/edited/image-ui-02-llm-modal-208a-edited.png":{"width":2880,"height":1840,"type":"image"},"assets/images/image-ui-03-studio-assets-7b34.png":{"width":2880,"height":1840,"type":"image"},"assets/edited/image-ui-03-studio-assets-7b34-edited.png":{"width":2880,"height":1840,"type":"image"},"assets/images/image-ui-04-studio-settings-b1ef.png":{"width":2880,"height":1840,"type":"image"},"assets/edited/image-ui-04-studio-settings-b1ef-edited.png":{"width":2880,"height":1840,"type":"image"},"assets/images/image-ui-05-studio-timeline-9f84.png":{"width":2880,"height":1840,"type":"image"},"assets/edited/image-ui-05-studio-timeline-9f84-edited.png":{"width":2880,"height":1840,"type":"image"},"assets/images/image-ui-06-voice-catalog-e920.png":{"width":2880,"height":1840,"type":"image"},"assets/edited/image-ui-06-voice-catalog-e920-edited.png":{"width":2880,"height":1840,"type":"image"},"assets/images/image-ui-07-task-monitor-a10a.png":{"width":2880,"height":1840,"type":"image"},"assets/edited/image-ui-07-task-monitor-a10a-edited.png":{"width":2880,"height":1840,"type":"image"}}, ...(sData?.mediaDims || {}) };
   const scenes: any[] = Array.isArray(sData.scenes) ? sData.scenes : [];
   const subtitles: any[] = Array.isArray(sData.subtitles) ? sData.subtitles : [];
   const beats: number[] = Array.isArray(sData.bgm?.beats) ? sData.bgm.beats : [];
@@ -1323,10 +1959,32 @@ export const VideoComposition: React.FC = () => {
       : undefined);
 
   const subText = activeSub?.text || (Array.isArray(activeScene?.subtitles) && activeScene.subtitles[0]?.text) || activeScene?.subtitleLine || '';
-  const isCinematicSub = sData.subtitleStyle === 'cinematic' || activeScene?.layout === 'narrative-diorama';
+  const activeGenreLower = String((sData as any)?.genre || '').toLowerCase();
+  const isLightFrame = activeScene?.windowTheme === 'light' || activeGenreLower === 'ui-tutorial';
+  const isCinematicSub =
+    !isLightFrame &&
+    (sData.subtitleStyle === 'cinematic' ||
+      sData.narrationMode === 'subtitle-mv' ||
+      activeScene?.layout === 'narrative-diorama' ||
+      activeGenreLower === 'history-theater' ||
+      activeGenreLower === 'mv-lyric');
   const accentWords: string[] = Array.isArray(activeScene?.accentWords) ? activeScene.accentWords : [];
   const activeAvatar = activeScene?.avatarClip?.path ? activeScene.avatarClip : (sData?.avatarClip?.path ? sData.avatarClip : null);
   const avatarLayout = activeScene?.avatarLayout || activeAvatar?.layout || sData?.avatarLayout || 'pip-br';
+  // Corner PiP reservation (mirrors AvatarOverlay geometry) so subtitles and the stage never run underneath it.
+  const pipOn = Boolean(activeAvatar?.path) && (avatarLayout === 'pip-br' || avatarLayout === 'pip-bl');
+  const pipBoxW = isPortrait ? Math.round(width * 0.34) : Math.round(width * 0.22);
+  const pipBoxH = Math.round(pipBoxW * 1.125);
+  const pipSide = isPortrait ? 28 : 42;
+  const pipBottom = isPortrait ? Math.round(height * 0.25) : 96;
+  const pipReserveX = pipOn ? pipBoxW + pipSide + (isPortrait ? 18 : 28) : 0;
+  const pipOnLeft = avatarLayout === 'pip-bl';
+  const subBottomBase = Number(sData.subtitleBottomPx) || DEFAULT_SUBTITLE_BOTTOM || (isPortrait ? 240 : 110);
+  // Portrait: the PiP floats above the subtitle band (bottom 25 %), so only landscape needs a horizontal lane.
+  const subLaneOverlapsPip = pipOn && !isPortrait && subBottomBase < pipBottom + pipBoxH;
+  const subPadLeft = subLaneOverlapsPip && pipOnLeft ? pipReserveX : 0;
+  const subPadRight = subLaneOverlapsPip && !pipOnLeft ? pipReserveX : 0;
+  const subMaxW = Math.max(Math.round(width * 0.42), Math.round(width * 0.90) - (subPadLeft + subPadRight));
 
   return (
     <AbsoluteFill style={{ backgroundColor: PALETTE.background }}>
@@ -1336,7 +1994,11 @@ export const VideoComposition: React.FC = () => {
           from={Number(scene.startFrame) || 0}
           durationInFrames={Math.max(8, Number(scene.durationInFrames) || 90)}
         >
-          <SceneStage scene={scene} idx={idx} total={scenes.length} beats={beats} />
+          <SceneMotionBlur scene={scene}>
+            <PipSafeStage reserveX={pipOn && !isPortrait && scene?.pipAvoid !== false ? pipReserveX : 0} onLeft={pipOnLeft}>
+              <SceneStage scene={scene} idx={idx} total={scenes.length} beats={beats} />
+            </PipSafeStage>
+          </SceneMotionBlur>
         </Sequence>
       ))}
 
@@ -1350,8 +2012,15 @@ export const VideoComposition: React.FC = () => {
       ) : null}
 
       <AIBadge
-        visible={true}
-        text={typeof sData.aiBadge === 'string' && sData.aiBadge.trim() ? sData.aiBadge : DEFAULT_BADGE_TEXT}
+        visible={sData.aiBadgeEnabled !== undefined ? Boolean(sData.aiBadgeEnabled) : sData.aiBadge !== false}
+        position={sData.aiBadgePosition || 'top-right'}
+        text={
+          typeof sData.aiBadgeText === 'string' && sData.aiBadgeText.trim()
+            ? sData.aiBadgeText
+            : typeof sData.aiBadge === 'string' && sData.aiBadge.trim()
+              ? sData.aiBadge
+              : DEFAULT_BADGE_TEXT
+        }
         accentColor={PALETTE.accent}
       />
 
@@ -1371,7 +2040,9 @@ export const VideoComposition: React.FC = () => {
           style={{
             justifyContent: 'flex-end',
             alignItems: 'center',
-            paddingBottom: Number(sData.subtitleBottomPx) || DEFAULT_SUBTITLE_BOTTOM || (isPortrait ? 240 : 110),
+            paddingBottom: subBottomBase,
+            paddingLeft: subPadLeft,
+            paddingRight: subPadRight,
             pointerEvents: 'none',
             zIndex: 40,
           }}
@@ -1380,33 +2051,38 @@ export const VideoComposition: React.FC = () => {
             style={
               isCinematicSub
                 ? {
-                    padding: '6px 26px',
+                    padding: '8px 32px',
                     fontFamily: FONT_SERIF,
-                    fontSize: isPortrait ? 34 : 38,
+                    fontSize: isPortrait ? 50 : 54,
                     fontWeight: 900,
-                    letterSpacing: '0.03em',
-                    color: '#FDF6E7',
-                    maxWidth: Math.round(width * 0.88),
-                    whiteSpace: isPortrait ? 'normal' : 'nowrap',
+                    letterSpacing: '0.045em',
+                    lineHeight: 1.24,
+                    color: '#FFFDF7',
+                    maxWidth: subLaneOverlapsPip ? subMaxW : Math.round(width * 0.92),
+                    whiteSpace: isPortrait || subLaneOverlapsPip ? 'normal' : 'nowrap',
+                    textWrap: 'balance' as any,
                     textAlign: 'center',
-                    textShadow: '0 3px 10px rgba(0,0,0,0.98), 0 0 6px rgba(0,0,0,0.98), 0 6px 22px rgba(0,0,0,0.9)',
+                    WebkitTextStroke: '1.6px rgba(0, 0, 0, 0.88)',
+                    paintOrder: 'stroke fill',
+                    textShadow: '0 4px 12px rgba(0,0,0,0.99), 0 0 8px rgba(0,0,0,0.98), 0 8px 28px rgba(0,0,0,0.92)',
                   }
                 : {
-                    padding: isPortrait ? '10px 22px' : '10px 30px',
-                    borderRadius: 12,
-                    background: 'rgba(5, 8, 18, 0.84)',
-                    border: `1px solid rgba(${PALETTE.rgbAccent || '125,178,255'}, 0.36)`,
-                    borderLeft: `4px solid ${PALETTE.accent}`,
+                    padding: isPortrait ? '12px 26px' : '12px 34px',
+                    borderRadius: 14,
+                    background: 'rgba(5, 8, 18, 0.86)',
+                    border: `1.5px solid rgba(${PALETTE.rgbAccent || '125,178,255'}, 0.42)`,
+                    borderLeft: `5px solid ${PALETTE.accent}`,
                     fontFamily: SANS,
-                    fontSize: isPortrait ? 28 : 32,
-                    fontWeight: 700,
+                    fontSize: isPortrait ? 38 : 42,
+                    fontWeight: 800,
                     color: '#FFFFFF',
-                    maxWidth: Math.round(width * 0.88),
-                    whiteSpace: isPortrait ? 'normal' : 'nowrap',
+                    maxWidth: subLaneOverlapsPip ? subMaxW : Math.round(width * 0.90),
+                    whiteSpace: isPortrait || subLaneOverlapsPip ? 'normal' : 'nowrap',
+                    textWrap: 'balance' as any,
                     textAlign: 'center',
                     overflow: 'hidden',
                     textOverflow: 'ellipsis',
-                    textShadow: '0 2px 10px rgba(0,0,0,0.9)',
+                    textShadow: '0 3px 12px rgba(0,0,0,0.95)',
                   }
             }
           >

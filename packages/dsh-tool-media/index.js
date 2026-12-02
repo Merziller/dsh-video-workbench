@@ -141,6 +141,24 @@ import { attachCharacter, deleteCharacter, listCharacters, saveCharacter } from 
 import { importStockMedia, searchStockMedia } from './stock-media.js'
 import { prepareProjectStyleForRun } from './style-presets.js'
 import { describeTemplateSlots, fillTemplateIntoProject, templateFillLibrary } from './template-fill.js'
+import {
+  createDefaultLlmChatFn,
+  getStoryPipelineState,
+  runStoryPipelineAction,
+  STORY_PIPELINE_ACTIONS,
+} from './story-production-pipeline.js'
+import {
+  COMIC_ADAPT_MODES,
+  exportTemplatesJson,
+  getDirectorSystemPrompt,
+  listDirectorPromptCatalog,
+  loadTemplatesFromFile,
+  normalizeStepKey,
+  saveTemplatesToFile,
+  STEP_SCHEMAS,
+  STORY_PRESETS,
+} from './story-prompt-templates.js'
+import { runLlmWithContractRepair, validateStepOutput } from './story-contract-validator.js'
 
 export {
   analyzeAudioBeatStructure,
@@ -1596,6 +1614,156 @@ export function apply(ctx) {
       return listPlazaTemplates({ category: args.category, query: args.query })
     },
   })
+
+  registerTool(ctx, {
+    name: 'story_director_pipeline',
+    description:
+      'Clean-room V1.0.0 8-step Story Director Pipeline for AI Wedding Micro-Films (three-era face lock & 3-stage customer lock), Novel/Promo Comic Dramas (faithful / moderate / narration_promo 3-track gate), and Custom Music MVs (music_brief + rightsNote + music_timing continuity contract). Drives Step 0~8 (`init_lock`, `gen_script`, `gen_music`, `extract_assets`, `gen_asset_images`, `confirm_lock`, `gen_staging_storyboard`, `gen_keyframes`, `run_preflight_qc`, `gen_videos_to_timeline`) plus `get_state` with real LLM + per-step contract validation & auto-repair (local Magpie :3425 free-first, strict allow_paid_fallback / allowPaidFallback=false circuit breaker, or explicit offlineDeterministic=true draft mode).',
+    parameters: {
+      type: 'object',
+      properties: {
+        action: {
+          type: 'string',
+          enum: [...STORY_PIPELINE_ACTIONS, 'get_state'],
+          description: 'Pipeline action to execute (Step 0~8, confirm_lock, or get_state to inspect locks/contract/repair trace).',
+        },
+        projectId: { type: 'string', description: 'Unique story project/order ID.' },
+        projectDir: { type: 'string', description: 'Optional absolute project directory (auto-resolved under workspace when omitted).' },
+        preset: {
+          type: 'string',
+          enum: Object.values(STORY_PRESETS),
+          description: 'Production track: wedding_film | comic_drama | music_mv.',
+        },
+        adaptMode: {
+          type: 'string',
+          enum: Object.values(COMIC_ADAPT_MODES),
+          description: 'Comic drama adaptation mode: faithful (忠于原文) | moderate (适度改编) | narration_promo (推文解说三轨闸门).',
+        },
+        useLlm: { type: 'boolean', description: 'When true, strictly require real LLM + contract auto-repair; false forces offline deterministic draft.' },
+        offlineDeterministic: { type: 'boolean', description: 'Explicit offline deterministic draft mode (returns executionMode="offline_fallback").' },
+        maxRepairs: { type: 'number', description: 'Max automatic contract repair rounds on invalid LLM JSON (default 2, range 0-5).' },
+        llmModel: { type: 'string', description: 'Optional model ID override for Magpie or paid gateway.' },
+        magpieBaseUrl: { type: 'string', description: 'Optional local Magpie OpenAI base URL (default http://127.0.0.1:3425/v1).' },
+        allowPaidFallback: { type: 'boolean', description: 'Dual-key paid fallback gate (default false -> PAID_FALLBACK_BLOCKED when Magpie is offline).' },
+        allow_paid_fallback: { type: 'boolean', description: 'Snake-case alias of allowPaidFallback (default false).' },
+        payload: { type: 'object', additionalProperties: true, description: 'Step payload (coupleInfo, storyInput, musicBrief, lockStage, shots, styleAnchorId, singleShotMaxSec, etc.).' },
+      },
+      required: ['action'],
+      additionalProperties: true,
+    },
+    output: { schema: { type: 'object', additionalProperties: true } },
+    timeoutMs: Math.max(300_000, getLlmTimeoutMs() * 3),
+    isConcurrencySafe: () => false,
+    async execute(args = {}) {
+      if (args.action === 'get_state') {
+        return getStoryPipelineState({
+          projectId: args.projectId || args.payload?.projectId || '',
+          projectDir: args.projectDir || args.payload?.projectDir || '',
+        })
+      }
+      return await runStoryPipelineAction({
+        action: args.action,
+        projectId: args.projectId || args.payload?.projectId || '',
+        projectDir: args.projectDir || args.payload?.projectDir || '',
+        preset: args.preset || args.payload?.preset || '',
+        adaptMode: args.adaptMode || args.payload?.adaptMode || '',
+        useLlm: args.useLlm,
+        offlineDeterministic: args.offlineDeterministic,
+        maxRepairs: args.maxRepairs,
+        llmModel: args.llmModel || '',
+        magpieBaseUrl: args.magpieBaseUrl,
+        allowPaidFallback: args.allowPaidFallback,
+        allow_paid_fallback: args.allow_paid_fallback,
+        payload: args.payload || {},
+      })
+    },
+  })
+
+  registerTool(ctx, {
+    name: 'story_prompt_templates',
+    description:
+      'Inspect, dynamically assemble, export, or hot-reload Heyang Video Workbench V1.0.0 industrial clean-room director prompt templates across all 3 tracks (AI Wedding Film / Comic Drama 3 adapt modes / Custom Music MV) and Step 1~8 JSON schemas & self-checklists.',
+    parameters: {
+      type: 'object',
+      properties: {
+        action: {
+          type: 'string',
+          enum: ['list', 'get', 'assemble', 'export_json', 'load_custom', 'save_custom'],
+          description: 'Template catalog operation (default "list").',
+        },
+        step: {
+          type: 'string',
+          description: 'Target step key (step1_script..step8_assembly_notes or 1..8) for get/assemble.',
+        },
+        preset: {
+          type: 'string',
+          enum: Object.values(STORY_PRESETS),
+          description: 'Track preset: wedding_film | comic_drama | music_mv.',
+        },
+        adaptMode: {
+          type: 'string',
+          enum: Object.values(COMIC_ADAPT_MODES),
+          description: 'Comic drama mode: faithful | moderate | narration_promo.',
+        },
+        projectLock: { type: 'object', additionalProperties: true, description: 'Optional Step 0 projectLock object to inject into the prompt.' },
+        customOverrides: { type: 'object', additionalProperties: true, description: 'Optional custom per-step overrides or additions.' },
+        filePath: { type: 'string', description: 'Local JSON path for load_custom / save_custom hot-reload.' },
+      },
+      additionalProperties: false,
+    },
+    output: { schema: { type: 'object', additionalProperties: true } },
+    timeoutMs: 30_000,
+    isConcurrencySafe: () => true,
+    async execute(args = {}) {
+      const action = String(args.action || 'list').trim()
+      if (action === 'list') {
+        return { ok: true, ...listDirectorPromptCatalog() }
+      }
+      if (action === 'get' || action === 'assemble') {
+        const stepKey = normalizeStepKey(args.step || 'step1_script')
+        if (!stepKey) throw new Error(`无效步骤 step: ${args.step}`)
+        const systemPrompt = getDirectorSystemPrompt({
+          step: stepKey,
+          preset: args.preset || STORY_PRESETS.WEDDING_FILM,
+          adaptMode: args.adaptMode || COMIC_ADAPT_MODES.MODERATE,
+          projectLock: args.projectLock || null,
+          customOverrides: args.customOverrides || null,
+        })
+        const schema = STEP_SCHEMAS[stepKey]
+        return {
+          ok: true,
+          step: stepKey,
+          preset: args.preset || args.projectLock?.preset || STORY_PRESETS.WEDDING_FILM,
+          adaptMode: args.adaptMode || args.projectLock?.adaptMode || COMIC_ADAPT_MODES.MODERATE,
+          charCount: systemPrompt.length,
+          systemPrompt,
+          schema,
+        }
+      }
+      if (action === 'export_json') {
+        const jsonText = exportTemplatesJson(args.customOverrides || null, {
+          preset: args.preset || '',
+          adaptMode: args.adaptMode || '',
+          projectLock: args.projectLock || null,
+        })
+        return { ok: true, charCount: jsonText.length, json: jsonText }
+      }
+      if (action === 'load_custom') {
+        if (!args.filePath) throw new Error('load_custom 需要提供 filePath')
+        return { ok: true, filePath: resolve(args.filePath), templates: loadTemplatesFromFile(resolve(args.filePath)) }
+      }
+      if (action === 'save_custom') {
+        if (!args.filePath) throw new Error('save_custom 需要提供 filePath')
+        const savedPath = saveTemplatesToFile(resolve(args.filePath), args.customOverrides || {}, {
+          preset: args.preset || '',
+          adaptMode: args.adaptMode || '',
+          projectLock: args.projectLock || null,
+        })
+        return { ok: true, filePath: savedPath }
+      }
+      return { ok: true, ...listDirectorPromptCatalog() }
+    },
+  })
 }
 
 export {
@@ -1603,22 +1771,30 @@ export {
   assistCloudMediaPrompt,
   CLOUD_MEDIA_PRESETS,
   commitStagedCloudAsset,
+  createDefaultLlmChatFn,
   discardStagedCloudAsset,
   executeCurateAndEditAssets,
+  exportTemplatesJson,
   generateAiCodedSfxCues,
   generateCloudMediaAsset,
   getCloudMediaConfigSummary,
+  getDirectorSystemPrompt,
   getPlazaTemplate,
+  getStoryPipelineState,
+  listDirectorPromptCatalog,
   listPlazaTemplates,
   listStagedCloudAssets,
   loadCloudMediaConfig,
   PLAZA_BRAND,
   PLAZA_CATEGORIES,
   publishProjectToPlaza,
+  runLlmWithContractRepair,
   runMultiAgentPipeline,
+  runStoryPipelineAction,
   saveCloudMediaConfig,
   startPipelineBackground,
   taskManager,
+  validateStepOutput,
 }
 
 export default { name, inject, apply }

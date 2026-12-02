@@ -39,17 +39,47 @@ import {
 import { enforceAudioTruePeak } from './true-peak-guard.js'
 import { enforceExposure } from './exposure-guard.js'
 import {
+  QA_STATUS,
   runHeldPictureAnalysis,
   runPostRenderQa,
   runTemporalQaAnalysis,
   runTypecheckOnProject,
   scanAiGeneratedCodeSandbox,
+  summarizeQaChecks,
 } from './qa-checker.js'
 import { DELIVERY_FORMATS, exportProjectPackage } from './delivery-export.js'
 import { applyColorLut, applyProjectColorLut, BUILTIN_LUTS, listColorLuts, renderVideoScopes, SCOPE_KINDS } from './color-tools.js'
 
-export { resolveBrowserExecutable, runHeldPictureAnalysis, runPostRenderQa, runTemporalQaAnalysis, runTypecheckOnProject, scanAiGeneratedCodeSandbox }
+export { QA_STATUS, resolveBrowserExecutable, runHeldPictureAnalysis, runPostRenderQa, runTemporalQaAnalysis, runTypecheckOnProject, scanAiGeneratedCodeSandbox, summarizeQaChecks }
 export { applyColorLut, applyProjectColorLut, exportProjectPackage, listColorLuts, renderVideoScopes }
+
+/**
+ * Guard for visual self-review / multimodal QA: placeholder snapshots must NEVER be consumed as real frames.
+ */
+export function isSnapshotUsableForVisualReview(snapshotResult) {
+  if (!snapshotResult || typeof snapshotResult !== 'object') return false
+  if (snapshotResult.isPlaceholder === true) return false
+  if (snapshotResult.captureMethod === 'placeholder' || snapshotResult.captureMethod === 'ffmpeg-fallback') return false
+  if (snapshotResult.realCaptureOk === false) return false
+  if (snapshotResult.ok !== true) return false
+  if (!snapshotResult.snapshotPath || !existsSync(snapshotResult.snapshotPath)) return false
+  return true
+}
+
+export function assertSnapshotUsableForVisualReview(snapshotResult) {
+  if (!isSnapshotUsableForVisualReview(snapshotResult)) {
+    const reason =
+      snapshotResult?.degradedReason ||
+      snapshotResult?.visualReviewBlockedReason ||
+      '快照非真实渲染抓帧（占位图或抓帧失败），禁止用于视觉自检'
+    const err = new Error(`VISUAL_REVIEW_PLACEHOLDER_BLOCKED: ${reason}`)
+    err.code = 'VISUAL_REVIEW_PLACEHOLDER_BLOCKED'
+    err.isPlaceholder = Boolean(snapshotResult?.isPlaceholder)
+    err.realCaptureOk = false
+    throw err
+  }
+  return true
+}
 
 /**
  * Parse hex color (#RRGGBB or #RGB) to relative luminance per WCAG 2.1.
@@ -426,60 +456,67 @@ export async function executeVideoSnapshot(args = {}) {
 
   const sampleFrames = computeSampleFrames(script)
   const { ffmpeg } = resolveBinaries()
-  const browserBin = resolveHtmlCaptureBrowser()
+  const browserBin = args.disableBrowser === true ? '' : resolveHtmlCaptureBrowser()
   const htmlEntry = join(targetDir, 'index.html')
+  const allowPlaceholder = args.allowPlaceholder === true
 
-  let captureMethod = 'ffmpeg-fallback'
+  let captureMethod = 'placeholder'
   let captured = false
+  const captureErrors = []
 
-  if (engine === 'remotion' && existsSync(join(targetDir, 'src', 'Root.tsx'))) {
-    try {
-      syncRemotionPublicAssets(targetDir, script)
-      const r = await renderRemotionProject({
-        projectDir: targetDir,
-        snapshotFrames: sampleFrames,
-        snapshotDir: framesDir,
-        onlySnapshots: true,
-      })
-      if (r.ok) {
-        captureMethod = 'remotion-still'
-        captured = true
+  if (engine === 'remotion') {
+    if (existsSync(join(targetDir, 'src', 'Root.tsx'))) {
+      try {
+        syncRemotionPublicAssets(targetDir, script)
+        const r = await renderRemotionProject({
+          projectDir: targetDir,
+          snapshotFrames: sampleFrames,
+          snapshotDir: framesDir,
+          onlySnapshots: true,
+        })
+        if (r?.ok) {
+          captureMethod = 'remotion-still'
+          captured = true
+        } else {
+          captureErrors.push(`remotion-still: ${r?.reason || 'renderRemotionProject returned ok=false'}`)
+        }
+      } catch (err) {
+        captureErrors.push(`remotion-still: ${String(err?.message || err)}`)
       }
-    } catch {}
-  }
-
-  if (!captured && browserBin && existsSync(htmlEntry)) {
-    try {
-      const baseW = Number(script.width) || 1920
-      const baseH = Number(script.height) || 1080
-      const snapScale = Math.min(1, 1280 / Math.max(baseW, baseH))
-      const snapW = Math.max(320, Math.round((baseW * snapScale) / 2) * 2)
-      const snapH = Math.max(320, Math.round((baseH * snapScale) / 2) * 2)
-      await captureHtmlSnapshots({
-        projectDir: targetDir,
-        browserBin,
-        frames: sampleFrames,
-        outDir: framesDir,
-        width: snapW,
-        height: snapH,
-      })
-      captureMethod = 'chromium-cdp-dom'
-      captured = true
-    } catch {}
-  }
-
-  if (!captured) {
-    for (let i = 0; i < sampleFrames.length; i++) {
-      const framePng = join(framesDir, `shot_${String(i).padStart(2, '0')}.png`)
-      await runCommandRedirected(ffmpeg, [
-        '-y', '-f', 'lavfi', '-i', `color=c=0x0f172a:s=640x360:d=1`,
-        '-vf', 'drawgrid=w=80:h=80:t=1:c=white@0.07',
-        '-frames:v', '1', framePng,
-      ])
+    } else {
+      captureErrors.push('remotion-still: missing src/Root.tsx')
     }
   }
 
-  await stitch3x3Grid(ffmpeg, framesDir, outPath)
+  if (!captured) {
+    if (args.disableBrowser === true) {
+      captureErrors.push('chromium-cdp-dom: browser disabled by caller')
+    } else if (!browserBin) {
+      captureErrors.push('chromium-cdp-dom: headless browser binary not found')
+    } else if (!existsSync(htmlEntry)) {
+      captureErrors.push(`chromium-cdp-dom: missing HTML entry ${htmlEntry}`)
+    } else {
+      try {
+        const baseW = Number(script.width) || 1920
+        const baseH = Number(script.height) || 1080
+        const snapScale = Math.min(1, 1280 / Math.max(baseW, baseH))
+        const snapW = Math.max(320, Math.round((baseW * snapScale) / 2) * 2)
+        const snapH = Math.max(320, Math.round((baseH * snapScale) / 2) * 2)
+        await captureHtmlSnapshots({
+          projectDir: targetDir,
+          browserBin,
+          frames: sampleFrames,
+          outDir: framesDir,
+          width: snapW,
+          height: snapH,
+        })
+        captureMethod = 'chromium-cdp-dom'
+        captured = true
+      } catch (err) {
+        captureErrors.push(`chromium-cdp-dom: ${String(err?.message || err)}`)
+      }
+    }
+  }
 
   const frameMetadata = sampleFrames.map((frame, idx) => {
     const sec = Number((frame / fps).toFixed(2))
@@ -497,8 +534,55 @@ export async function executeVideoSnapshot(args = {}) {
     }
   })
 
+  if (!captured) {
+    const degradedReason =
+      captureErrors.join('; ') || '无法通过 Remotion 或无头浏览器捕获真实画面帧'
+    let placeholderGenerated = false
+    if (allowPlaceholder) {
+      for (let i = 0; i < sampleFrames.length; i++) {
+        const framePng = join(framesDir, `shot_${String(i).padStart(2, '0')}.png`)
+        await runCommandRedirected(ffmpeg, [
+          '-y', '-f', 'lavfi', '-i', `color=c=0x0f172a:s=640x360:d=1`,
+          '-vf', 'drawgrid=w=80:h=80:t=1:c=white@0.07',
+          '-frames:v', '1', framePng,
+        ])
+      }
+      await stitch3x3Grid(ffmpeg, framesDir, outPath)
+      placeholderGenerated = existsSync(outPath)
+    }
+
+    return {
+      ok: false,
+      degraded: true,
+      isPlaceholder: true,
+      placeholderGenerated,
+      realCaptureOk: false,
+      visualReviewEligible: false,
+      visualReviewBlockedReason: '真实渲染抓帧失败，占位网格图已阻断进入视觉自检',
+      degradedReason,
+      engine,
+      captureMethod: 'placeholder',
+      snapshotPath: placeholderGenerated ? outPath : '',
+      gridLayout: '3x3',
+      totalDurationInFrames: totalFrames,
+      fps,
+      frames: frameMetadata,
+      hint: placeholderGenerated
+        ? '真实渲染抓帧失败，当前仅为纯色网格占位图（isPlaceholder=true, realCaptureOk=false），禁止用于视觉自检。'
+        : '真实渲染抓帧失败且未显式允许占位图，未输出伪造快照；请修复渲染环境后重试。',
+    }
+  }
+
+  await stitch3x3Grid(ffmpeg, framesDir, outPath)
+
   return {
     ok: true,
+    degraded: false,
+    isPlaceholder: false,
+    placeholderGenerated: false,
+    realCaptureOk: true,
+    visualReviewEligible: true,
+    degradedReason: '',
     engine,
     captureMethod,
     snapshotPath: outPath,
@@ -755,6 +839,9 @@ export async function executeVideoRender(args = {}) {
     truePeakGuard,
     qaReportPath: qaReport?.qaReportPath || '',
     qaReport,
+    renderSucceeded: true,
+    qaStatus: qaReport?.status || (qaReport?.qaPassed ? QA_STATUS.PASS : QA_STATUS.FAIL),
+    qaPassed: Boolean(qaReport?.qaPassed ?? qaReport?.passed),
   }
 }
 
@@ -818,6 +905,10 @@ export function apply(ctx) {
           type: 'string',
           enum: ['html', 'remotion'],
           description: 'Optional engine override.',
+        },
+        allowPlaceholder: {
+          type: 'boolean',
+          description: 'When true, generate a fallback placeholder grid PNG if real capture fails (result still reports ok=false, isPlaceholder=true, realCaptureOk=false).',
         },
       },
       required: ['projectDir'],

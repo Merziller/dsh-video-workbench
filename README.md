@@ -1,4 +1,4 @@
-# 🎬 禾杨视频工坊 · DSH Video Workbench (`dsh-video-workbench` · v0.8.1)
+# 🎬 禾杨视频工坊 · DSH Video Workbench (`dsh-video-workbench` · v0.9.0)
 
 > **全智能体通用双引擎 AI 视频全链路工作台（不限 DSH！支持 DeepSeek Harness · Claude Code · OpenAI Codex CLI · WorkBuddy · Cursor · Windsurf · Cline · Antigravity · 无黑窗静默后台独立网页）**  
 > **Universal Multi-Agent Dual-Engine AI Video Studio — CinePulse Hub (影核广场) `MOTION.md` Template Plaza, Cross-Genre Adaptive Beat-Sync & 48kHz SFX Mastering, Reference vs Remake Split/Curtain Sync Compare Player, 4-Track Visual Timeline, Optional BYOK Cloud Image/Video/Music (`Seedream` / `Seedance` / `Kling` / `Flux` / `Suno` / `MiniMax` + Open Custom HTTP Protocol), & Optional 1-Click Local TTS Installer**
@@ -13,6 +13,16 @@
 [![Gmail: k26789228@gmail.com](https://img.shields.io/badge/Gmail-k26789228%40gmail.com-EA4335.svg)](#-联系作者与原创版权声明-author--copyright)
 
 > 🛡️ **原创开源署名声明**：**禾杨视频工坊** 由 **Merziller（子墨）** 与旗下 **绍兴市柯桥区禾杨智绘软件开发工作室（禾杨智绘）** 原创研发，依据 [MIT 协议](./LICENSE) 免费开源（`Copyright (c) 2026 绍兴市柯桥区禾杨智绘软件开发工作室 & Merziller (子墨)`）。任何二次分发、修改、打包、转载或商业/演示使用，**必须完整保留双重版权署名与联系方式（出品：绍兴市柯桥区禾杨智绘软件开发工作室 ｜ 作者：`Merziller` ｜ QQ：`1411574209` ｜ 微信：`Merziller` ｜ Gmail：`k26789228@gmail.com` ｜ 官方仓库：`https://github.com/Merziller/dsh-video-workbench`）**，严禁抹除署名冒充原创。商业免配整合包与企业定制由工作室官方提供。详见 [`NOTICE`](./NOTICE)。
+
+---
+
+## 🆕 `v0.9.0` 更新：洁净室 V1.0.0 工业级八步制片导演舱 · 三皮肤原生适配 · 安全预览沙箱 · `:4399 /api/opc/*` 双键硬熔断
+
+> - **🎬 洁净室 V1.0.0 工业级八步制片导演舱（`story_director_pipeline` / `story_prompt_templates`）**：完整覆盖 **AI 婚礼三生三世微电影**（三世身份锚点锁）、**小说 / 推文漫剧 3 档改编**（`faithful` / `moderate` / `narration_promo` 三轨四闸门）与 **定制音乐 MV**（`music_brief` + 版权提示 + 节拍连续性）。全 8 步默认接入真实大模型（优先本机 Magpie `:3425`，自动兼容 `thinking` 400 降级与 `max_tokens` 保护），内置逐步骤合同校验与自动返修闭环（`story-contract-validator.js`）、6 项本地机检、三类资产三世变体管理与 `ADU-P1-03` 8 规则时间线预检。
+> - **🎨 三套作战大屏皮肤原生统一适配**：导演舱与全部新增弹窗原生消费 `--pk-*` 变量，无缝适配 **棱镜实验室 (`prism-lab`)**、**星舰剪辑甲板 (`nova-deck`)** 与 **墨韵织机 (`ink-loom`)**。
+> - **🛡️ 安全预览沙箱 (`ADU-P0-01` & `ADU-P0-02`)**：分离内容指纹与产出指纹，新增 `protocolVersion: 2` 7 重校验 `dsh-seek` / `dsh-seek-receipt` 协议、`sandbox="allow-scripts"` 最小权限隔离 iframe 与 HMAC 签名短期 `previewTicket`。
+> - **🔌 `:4399 /api/opc/*` 本机直通接口 & 双键防烧钱硬熔断**：支持总控台无头调用 `/api/opc/quick-cover`、`/api/opc/quick-video`、`/api/opc/story-pipeline` 与 `/api/opc/order-cost`，严格遵循 `allow_paid_fallback` / `allowPaidFallback` 双键默认关闭熔断（本机免费池宕机时绝不静默切付费），同时保留脱离总控台 100% 独立运行；设置面板升级双轨算力（禾杨算力 + 本机 Magpie + 全第三方 BYOK）。
+> - **☁️ 云端视频异步协议兼容增强**：`cloud-media.js` 支持 OpenAI 兼容 `/v1/videos` 异步 `request_id`/`task_id` 轮询、`video.url` 与相对路径解析，以及同源安全鉴权拉取（跨域 CDN 不透传密钥）；现在共 **51 个 MCP 工具（DSH 内 49 个）**。
 
 ---
 
@@ -110,8 +120,8 @@
 > - **仓库内教程视频**：[`docs/tutorial/dsh-video-workbench-tutorial.mp4`](./docs/tutorial/dsh-video-workbench-tutorial.mp4)（1080P · 3 分 17 秒 · 由本插件全链路自动生成）
 >   - 📌 这段教程录制于 v0.5 旧版界面，按钮位置和现在不同；现在的界面操作请以下文「三、工作台使用指南」为准。
 > - **GitHub Release 高速直链下载**：
->   - 插件全能单包：[`dsh-video-workbench-0.8.1.tgz`](https://github.com/Merziller/dsh-video-workbench/releases/download/v0.8.1/dsh-video-workbench-0.8.1.tgz)
->   - 可选本地配音一键安装包（`Edge-TTS` / `IndexTTS-2.5` / `GPT-SoVITS`）：[`dsh-tts-installer-pack-0.8.1.zip`](https://github.com/Merziller/dsh-video-workbench/releases/download/v0.8.1/dsh-tts-installer-pack-0.8.1.zip)
+>   - 插件全能单包：[`dsh-video-workbench-0.9.0.tgz`](https://github.com/Merziller/dsh-video-workbench/releases/download/v0.9.0/dsh-video-workbench-0.9.0.tgz)
+>   - 可选本地配音一键安装包（`Edge-TTS` / `IndexTTS-2.5` / `GPT-SoVITS`）：[`dsh-tts-installer-pack-0.9.0.zip`](https://github.com/Merziller/dsh-video-workbench/releases/download/v0.9.0/dsh-tts-installer-pack-0.9.0.zip)
 >   - 1080P 教程成片：[`dsh-video-workbench-tutorial.mp4`](https://github.com/Merziller/dsh-video-workbench/releases/download/v0.6.0/dsh-video-workbench-tutorial.mp4)
 > - **✨ `v0.5.0` 重磅新能力**：
 >   1. **🔇 无黑窗后台静默守护**：Windows 双击 `start-workbench.cmd` / `start-workbench.vbs` 自动隐藏 CMD 黑窗并在后台静默常驻 `http://127.0.0.1:4399`，双击 `stop-workbench.cmd` 或 `node bin/dsh-video-cli.mjs stop` 优雅停止；
@@ -543,7 +553,7 @@ node scripts/pack-bundle.mjs
 ## 🌐 八、English Documentation
 
 ### Overview
-**禾杨视频工坊 · DSH Video Workbench (`dsh-video-workbench` v0.8.1)** — 禾杨智绘出品 (studio: 绍兴市柯桥区禾杨智绘软件开发工作室) — is an open-source, **universal multi-agent Dual-Engine AI Video Studio** compatible with **Claude Code, OpenAI Codex CLI, WorkBuddy, Cursor, Windsurf, Cline, OpenCode, Antigravity, DeepSeek Harness (DSH), and Standalone Local Browser**. It exposes **49 MCP tools (47 of them inside DSH)** plus a visual Web Studio supporting **Remotion 4.x TSX + Three.js 3D** & **HTML5 motion engine/Canvas**, **Reference Video Deep Reverse-Engineering & Same-Style Remake (`MOTION.md` + Brand Kit)**, high-energy beat-synced silhouette/combat historical animation (`NarrativeDioramaStage`, `HeroWarriorFigure`, `SlashBurstOverlay`, 34–54 shots), **optional one-click local TTS installer** (`Edge-TTS 0GB`, `IndexTTS-2.5`, `IndexTTS-2`, `GPT-SoVITS`, plus zero-install `Windows Native SAPI` with automatic `voices/` seeding), real-time **Hardware Preflight & Low-Spec Protection Mode** (`8GB RAM + iGPU` supported), commercial-safe OFL typography, and model-agnostic 4-protocol LLM authoring.
+**禾杨视频工坊 · DSH Video Workbench (`dsh-video-workbench` v0.9.0)** — 禾杨智绘出品 (studio: 绍兴市柯桥区禾杨智绘软件开发工作室) — is an open-source, **universal multi-agent Dual-Engine AI Video Studio** compatible with **Claude Code, OpenAI Codex CLI, WorkBuddy, Cursor, Windsurf, Cline, OpenCode, Antigravity, DeepSeek Harness (DSH), and Standalone Local Browser**. It exposes **51 MCP tools (49 of them inside DSH, including `story_director_pipeline` & `story_prompt_templates`)** plus a visual Web Studio supporting **Clean-Room V1.0.0 Industrial 8-Step Story Director Studio**, **Hardened Preview Sandbox (`ADU-P0-01`/`ADU-P0-02`)**, **Loopback `:4399 /api/opc/*` Bridge with Dual-Key Paid-Fallback Guard**, **Remotion 4.x TSX + Three.js 3D** & **HTML5 motion engine/Canvas**, **Reference Video Deep Reverse-Engineering & Same-Style Remake (`MOTION.md` + Brand Kit)**, high-energy beat-synced silhouette/combat historical animation (`NarrativeDioramaStage`, `HeroWarriorFigure`, `SlashBurstOverlay`, 34–54 shots), **optional one-click local TTS installer** (`Edge-TTS 0GB`, `IndexTTS-2.5`, `IndexTTS-2`, `GPT-SoVITS`, plus zero-install `Windows Native SAPI` with automatic `voices/` seeding), real-time **Hardware Preflight & Low-Spec Protection Mode** (`8GB RAM + iGPU` supported), commercial-safe OFL typography, and model-agnostic 4-protocol LLM authoring.
 
 **Vibecoding toolkit (8 tools, v0.5.3).** The AI director and coder **match tools to each video and shot** (none is mandatory; when no tool fits, the AI writes custom Canvas2D / SVG / CSS / WebGL code). Scene code can use **Three.js**, **Anime.js** (paused v4 timeline seeked per Remotion frame), **Tween.js** (three-bundled), **Ammo.js** (Bullet rigid bodies pre-simulated at a fixed step), **TSL Textures** (procedural node materials via `three/webgpu`), **Remotion** and **FFmpeg**. **SuperCollider** is optional: when `sclang` is installed, the AI writes an NRT score for the music bed after a safety gate rejects any file/system/server calls; otherwise the built-in JS DSP synthesizer is used. Readiness is shown in the Web Studio hardware panel and in `check_hardware_profile`.
 

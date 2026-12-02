@@ -11,8 +11,8 @@
  * 3. Per-run paid-job budget (`DSH_CLOUD_MAX_PAID_JOBS_PER_RUN`, default 0 = auto paid generation off).
  */
 import { createHash } from 'node:crypto'
-import { existsSync } from 'node:fs'
-import { isAbsolute, join, relative, resolve } from 'node:path'
+import { existsSync, statSync } from 'node:fs'
+import { basename, isAbsolute, join, relative, resolve } from 'node:path'
 import { loadEnv, REPO_ROOT } from '../shared/index.js'
 import { readJsonSafe, toPosixRel, withFileLockSync, writeJsonAtomic } from './safe-json-store.js'
 
@@ -202,8 +202,8 @@ export function hashText(text = '', len = 64) {
 // Custom HTTP templates may reference any variable, so the custom protocol always hashes every field.
 const PAID_FIELDS_BY_CATEGORY = {
   image: new Set(['aspectRatio']),
-  video: new Set(['aspectRatio', 'durationSec', 'imageUrl']),
-  audio: new Set(['lyrics', 'tags', 'title', 'instrumental', 'durationSec']),
+  video: new Set(['aspectRatio', 'durationSec', 'imageUrl', 'firstFrame', 'lastFrame', 'referenceVideo']),
+  audio: new Set(['lyrics', 'tags', 'title', 'instrumental', 'durationSec', 'referenceAudio', 'referenceVideo', 'coupleNames', 'landmark']),
 }
 
 /**
@@ -237,6 +237,12 @@ export function computeCloudParamsHash(params = {}) {
       : '',
     extra: params.extraParams && typeof params.extraParams === 'object' ? params.extraParams : {},
   }
+  if (uses('firstFrame') && params.firstFrameSignature) descriptor.firstFrame = String(params.firstFrameSignature).trim()
+  if (uses('lastFrame') && params.lastFrameSignature) descriptor.lastFrame = String(params.lastFrameSignature).trim()
+  if (uses('referenceVideo') && params.referenceVideoSignature) descriptor.referenceVideo = String(params.referenceVideoSignature).trim()
+  if (uses('referenceAudio') && params.referenceAudioSignature) descriptor.referenceAudio = String(params.referenceAudioSignature).trim()
+  if (uses('coupleNames') && params.coupleNames) descriptor.coupleNames = normText(params.coupleNames)
+  if (uses('landmark') && params.landmark) descriptor.landmark = normText(params.landmark)
   return { paramsHash: hashText(stableStringify(descriptor), 40), descriptor }
 }
 
@@ -511,5 +517,253 @@ export function createPaidJobBudget({ runId = '', max } = {}) {
     summary() {
       return { runId, max: limit, used: consumed.length, remaining: Math.max(0, limit - consumed.length), jobs: consumed.slice() }
     },
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Per-order / per-project cost aggregation (`summarizeProjectCost`)
+// ---------------------------------------------------------------------------
+
+export const DEFAULT_UNIT_COST_CNY = Object.freeze({
+  image: Object.freeze({
+    default: 0.25,
+    'heyang-compute-image': 0.2,
+    'volcengine-seedream': 0.2,
+    'kling-image': 0.25,
+    'bfl-flux': 0.35,
+    'fal-flux': 0.15,
+    'openai-image': 0.4,
+    'custom-image': 0.25,
+  }),
+  videoPerSec: Object.freeze({
+    default: 0.35,
+    'heyang-compute-video': 0.3,
+    'volcengine-seedance': 0.3,
+    'kling-video': 0.35,
+    'minimax-hailuo': 0.28,
+    'runway-video': 0.5,
+    'openai-video': 0.6,
+    'custom-video': 0.35,
+  }),
+  audio: Object.freeze({
+    music: 0.5,
+    tts: 0.08,
+    sfx: 0.15,
+    default: 0.3,
+  }),
+})
+
+function roundCny(n) {
+  const num = Number(n)
+  if (!Number.isFinite(num) || num <= 0) return 0
+  return Math.round(num * 10000) / 10000
+}
+
+function normalizeCostCategory(job = {}) {
+  const cat = String(job.category || '').toLowerCase()
+  if (cat === 'image' || cat === 'video' || cat === 'audio') return cat
+  const kind = String(job.kind || '').toLowerCase()
+  if (kind === 'image') return 'image'
+  if (kind === 'video') return 'video'
+  if (kind === 'music' || kind === 'tts' || kind === 'sfx' || kind === 'audio') return 'audio'
+  return 'image'
+}
+
+function isFreeTrackJob(job = {}) {
+  if (job.paid === false) return true
+  const track = String(job.track || job.computeTrack || '').toLowerCase()
+  if (track === 'magpie' || track === 'local-magpie' || track === 'local_free_magpie') return true
+  const prov = String(job.provider || job.providerId || '').toLowerCase()
+  if (prov === 'local-magpie' || prov.startsWith('local-magpie-')) return true
+  return false
+}
+
+/**
+ * Estimate or read the CNY cost of one cloud ledger job.
+ * Free local-Magpie jobs and uncharged failed/billing_failed jobs count as 0 unless explicitly marked charged.
+ */
+export function estimateJobCostCny(job = {}) {
+  if (!job || typeof job !== 'object') return { costCny: 0, estimated: true, billable: false }
+  if (isFreeTrackJob(job)) return { costCny: 0, estimated: false, billable: false }
+
+  const explicitRaw = job.costCny ?? job.cost_cny
+  const hasExplicit = explicitRaw !== undefined && explicitRaw !== null && explicitRaw !== '' && Number.isFinite(Number(explicitRaw)) && Number(explicitRaw) >= 0
+
+  const status = String(job.status || '').toLowerCase()
+  const unchargedFailure =
+    (status === LEDGER_STATUS.FAILED || status === LEDGER_STATUS.BILLING_FAILED) &&
+    job.charged !== true &&
+    !(hasExplicit && Number(explicitRaw) > 0)
+  if (unchargedFailure) {
+    return { costCny: 0, estimated: !hasExplicit, billable: false }
+  }
+
+  if (hasExplicit) {
+    return { costCny: roundCny(Number(explicitRaw)), estimated: false, billable: Number(explicitRaw) > 0 }
+  }
+
+  const cat = normalizeCostCategory(job)
+  const provider = String(job.provider || job.providerId || '').toLowerCase()
+  if (cat === 'image') {
+    const unit = DEFAULT_UNIT_COST_CNY.image[provider] ?? DEFAULT_UNIT_COST_CNY.image.default
+    return { costCny: roundCny(unit), estimated: true, billable: true }
+  }
+  if (cat === 'video') {
+    const perSec = DEFAULT_UNIT_COST_CNY.videoPerSec[provider] ?? DEFAULT_UNIT_COST_CNY.videoPerSec.default
+    const dur = Number(job.durationSec) > 0 ? Number(job.durationSec) : 5
+    return { costCny: roundCny(perSec * dur), estimated: true, billable: true }
+  }
+  const kind = String(job.kind || '').toLowerCase()
+  const unit = DEFAULT_UNIT_COST_CNY.audio[kind] ?? DEFAULT_UNIT_COST_CNY.audio.default
+  return { costCny: roundCny(unit), estimated: true, billable: true }
+}
+
+function isExistingDir(p) {
+  try {
+    return Boolean(p) && existsSync(p) && statSync(p).isDirectory()
+  } catch {
+    return false
+  }
+}
+
+function collectCandidateLedgerDirs(projectId, options = {}) {
+  const dirs = []
+  const seen = new Set()
+  const pushDir = (dir, dedicated) => {
+    if (!dir) return
+    const abs = resolve(dir)
+    if (seen.has(abs)) return
+    seen.add(abs)
+    dirs.push({ dir: abs, dedicated })
+  }
+
+  if (options.projectDir) pushDir(options.projectDir, true)
+  const pid = String(projectId || '').trim()
+  if (pid && !options.projectDir && isExistingDir(pid)) {
+    pushDir(pid, true)
+  }
+  if (Array.isArray(options.searchDirs)) {
+    for (const d of options.searchDirs) {
+      if (d) pushDir(d, false)
+    }
+  }
+  if (pid && !isAbsolute(pid) && !/[\\/]/.test(pid)) {
+    loadEnv()
+    const wsRoot = String(options.workspaceDir || process.env.DSH_VIDEO_WORKSPACE || '').trim()
+    if (wsRoot) {
+      const cand = join(resolve(wsRoot), pid)
+      if (isExistingDir(cand)) pushDir(cand, true)
+    }
+    const repoProj = join(REPO_ROOT, 'projects', pid)
+    if (isExistingDir(repoProj)) pushDir(repoProj, true)
+  }
+  // Always include the default sandbox ledger root for shared/headless projectId tracking
+  pushDir(resolveLedgerRoot(''), false)
+  return dirs
+}
+
+/**
+ * Aggregate cloud generation costs for a single order / project (`projectId`).
+ * Designed for direct consumption by `/api/opc/order-cost` and Wave 2 pipelines.
+ *
+ * @returns {{
+ *   projectId: string,
+ *   imageCostCny: number,
+ *   videoCostCny: number,
+ *   audioCostCny: number,
+ *   totalCostCny: number,
+ *   jobCount: number,
+ *   billedJobCount: number,
+ *   currency: 'CNY',
+ *   breakdown: Array<object>,
+ * }}
+ */
+export function summarizeProjectCost(projectId = '', options = {}) {
+  const rawPid = String(projectId || '').trim()
+  const resolvedPid = rawPid || (options.projectDir ? basename(resolve(options.projectDir)) : '')
+  const matched = []
+  const seenJobIds = new Set()
+
+  const matchJob = (job, dedicatedDir) => {
+    if (!job || typeof job !== 'object') return false
+    const jPid = String(job.projectId || '').trim()
+    if (!resolvedPid) return Boolean(dedicatedDir)
+    if (jPid) {
+      if (jPid === resolvedPid) return true
+      if (isExistingDir(rawPid) && resolve(jPid) === resolve(rawPid)) return true
+      return false
+    }
+    // Legacy ledger entries inside a dedicated `<projectDir>/output/cloud-jobs.json` lack `projectId`
+    return Boolean(dedicatedDir)
+  }
+
+  const pushMatched = (jobs, dedicatedDir) => {
+    for (const j of jobs || []) {
+      if (!matchJob(j, dedicatedDir)) continue
+      const key = j.id || `${j.paramsHash || ''}:${j.createdAt || ''}:${matched.length}`
+      if (seenJobIds.has(key)) continue
+      seenJobIds.add(key)
+      matched.push(j)
+    }
+  }
+
+  if (Array.isArray(options.jobs)) {
+    pushMatched(options.jobs, Boolean(options.treatJobsAsDedicated))
+  } else {
+    const candidates = collectCandidateLedgerDirs(rawPid, options)
+    for (const { dir, dedicated } of candidates) {
+      const ledgerPath = getCloudLedgerPath(dir)
+      if (!existsSync(ledgerPath)) continue
+      const ledger = readCloudLedger(dir)
+      pushMatched(ledger.jobs, dedicated)
+    }
+  }
+
+  let imageCostCny = 0
+  let videoCostCny = 0
+  let audioCostCny = 0
+  let billedJobCount = 0
+  const breakdown = []
+
+  for (const job of matched) {
+    const category = normalizeCostCategory(job)
+    const { costCny, estimated, billable } = estimateJobCostCny(job)
+    if (billable) billedJobCount++
+    if (category === 'image') imageCostCny += costCny
+    else if (category === 'video') videoCostCny += costCny
+    else audioCostCny += costCny
+
+    breakdown.push({
+      jobId: job.id || '',
+      projectId: String(job.projectId || resolvedPid),
+      category,
+      kind: job.kind || category,
+      provider: job.provider || job.providerId || '',
+      protocol: job.protocol || '',
+      model: job.model || '',
+      status: job.status || '',
+      costCny,
+      estimated,
+      paid: !isFreeTrackJob(job),
+      ...(Number(job.durationSec) > 0 ? { durationSec: Number(job.durationSec) } : {}),
+      ...(job.sceneId ? { sceneId: job.sceneId } : {}),
+      createdAt: job.createdAt || '',
+    })
+  }
+
+  const img = roundCny(imageCostCny)
+  const vid = roundCny(videoCostCny)
+  const aud = roundCny(audioCostCny)
+
+  return {
+    projectId: resolvedPid,
+    imageCostCny: img,
+    videoCostCny: vid,
+    audioCostCny: aud,
+    totalCostCny: roundCny(img + vid + aud),
+    jobCount: matched.length,
+    billedJobCount,
+    currency: 'CNY',
+    breakdown,
   }
 }

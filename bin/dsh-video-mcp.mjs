@@ -16,6 +16,7 @@ import { BRAND, PACKAGE_ROOT, REPO_ROOT, loadEnv } from '../packages/shared/inde
 import PresetVideoPlugin, { VIDEO_MAKER_SYSTEM_PROMPT } from '../packages/dsh-preset-video/index.js'
 import WebVideoWorkbenchPlugin from '../packages/dsh-web-video-workbench/lib/index.js'
 import { getTtsInstallerCatalog, installTtsEngine } from '../packages/dsh-tool-local-tts/index.js'
+import { getDirectorSystemPrompt, STORY_PRESETS } from '../packages/dsh-tool-media/story-prompt-templates.js'
 
 const pkg = JSON.parse(readFileSync(join(PACKAGE_ROOT, 'package.json'), 'utf8'))
 
@@ -186,7 +187,7 @@ export function startMcpStdioServer() {
             title: `${BRAND.productName} · ${BRAND.productNameEn} Universal MCP Server (${BRAND.producedBy} · by ${BRAND.author})`,
           },
           instructions:
-            `${BRAND.productName} (${BRAND.productNameEn}) — Universal Dual-Engine AI Video Studio (Remotion 4.x + Three.js 3D & HTML5 motion engine) by ${BRAND.studioName} (${BRAND.studioFullName}) & ${BRAND.author} (QQ: ${BRAND.qq} | WeChat: ${BRAND.wechat} | Email: ${BRAND.email} | ${BRAND.repoUrl}). Call open_video_studio for the visual Web UI, analyze_reference_video to reverse-engineer and remake any reference video, or run_agent_pipeline / ai_create_video for end-to-end MP4 production.`,
+            `${BRAND.productName} (${BRAND.productNameEn}) — Universal Dual-Engine AI Video Studio (Remotion 4.x + Three.js 3D & HTML5 motion engine) by ${BRAND.studioName} (${BRAND.studioFullName}) & ${BRAND.author} (QQ: ${BRAND.qq} | WeChat: ${BRAND.wechat} | Email: ${BRAND.email} | ${BRAND.repoUrl}). Call open_video_studio for the visual Web UI, story_director_pipeline & story_prompt_templates for the V1.0.0 8-step Wedding/Comic-Drama/Music-MV director studio (with contract validation & auto-repair), analyze_reference_video to reverse-engineer and remake any reference video, or run_agent_pipeline / ai_create_video for end-to-end MP4 production.`,
         })
       }
 
@@ -233,6 +234,15 @@ export function startMcpStdioServer() {
               description: `${BRAND.productName} 首席动态视觉导演与全链路出片系统提示词（${BRAND.producedBy} · by ${BRAND.author}）`,
               arguments: [],
             },
+            {
+              name: 'story-director-v1',
+              description: `${BRAND.productName} V1.0.0 洁净室工业级八步制片导演指令（支持 wedding_film / comic_drama 3档 / music_mv）`,
+              arguments: [
+                { name: 'step', description: '步骤名（step1_script..step8_assembly_notes 或 1..8）', required: false },
+                { name: 'preset', description: '赛道（wedding_film | comic_drama | music_mv）', required: false },
+                { name: 'adaptMode', description: '漫剧改编档位（faithful | moderate | narration_promo）', required: false },
+              ],
+            },
           ],
         })
       }
@@ -245,6 +255,23 @@ export function startMcpStdioServer() {
               {
                 role: 'user',
                 content: { type: 'text', text: VIDEO_MAKER_SYSTEM_PROMPT },
+              },
+            ],
+          })
+        }
+        if (params.name === 'story-director-v1') {
+          const pArgs = params.arguments && typeof params.arguments === 'object' ? params.arguments : {}
+          const promptText = getDirectorSystemPrompt({
+            step: pArgs.step || 'step1_script',
+            preset: pArgs.preset || STORY_PRESETS.WEDDING_FILM,
+            adaptMode: pArgs.adaptMode || 'moderate',
+          })
+          return reply({
+            description: `${BRAND.productName} V1.0.0 Clean-Room Story Director Prompt`,
+            messages: [
+              {
+                role: 'user',
+                content: { type: 'text', text: promptText },
               },
             ],
           })

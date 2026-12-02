@@ -883,6 +883,475 @@ a.pk-btn{text-decoration:none}
   }
   PK.on('panels-changed', () => installGuard())
 
+  /* ================================================================ preview protocol v2 & sandbox controller (ADU-P0-01 / ADU-P0-02) */
+  const PREVIEW_PROTOCOL_VERSION = 2
+  const PREVIEW_SANDBOX_ATTR = 'allow-scripts'
+  const PREVIEW_READY_TIMEOUT_MS = 1500
+  const PREVIEW_ALLOWED_SCOPES = Object.freeze(['preview:html', 'preview:assets', 'preview:timeline', 'preview:seek'])
+
+  function normalizeExpectedOrigin(rawOrigin) {
+    if (typeof rawOrigin !== 'string' || !rawOrigin.trim()) return 'null'
+    const trimmed = rawOrigin.trim()
+    if (trimmed === 'null') return 'null'
+    // 禁止把主页面同源直接当作隔离预览源（防同源全权）
+    try {
+      if (typeof window !== 'undefined' && window.location && window.location.origin && trimmed === window.location.origin) {
+        return 'null'
+      }
+    } catch {}
+    return trimmed
+  }
+
+  /**
+   * 预览通信协议 v2 主页面控制器（7 重校验 + 切工程/切构建立即失效 + 旧播放器显式降级且不伪造回执）。
+   * 校验链：
+   *   1) event.source === iframe.contentWindow
+   *   2) event.origin === session.expectedOrigin（无同源沙箱下为 'null'，独立隔离源为精确 origin）
+   *   3) protocolVersion === 2 && projectId === session.projectId
+   *   4) buildId === session.buildId && (!contentFingerprint || contentFingerprint === session.contentFingerprint)
+   *   5) previewSessionId === session.previewSessionId
+   *   6) nonce === session.nonce
+   *   7) seekSeq >= lastAppliedSeq && seekSeq <= session.seekSeq + frame 整数与 [0, maxFrame] 边界校验
+   */
+  function createPreviewProtocolController(opts = {}) {
+    const readyTimeoutMs = Math.max(50, num(opts.readyTimeoutMs, PREVIEW_READY_TIMEOUT_MS))
+    const onStatusChange = typeof opts.onStatusChange === 'function' ? opts.onStatusChange : null
+    const onReceipt = typeof opts.onReceipt === 'function' ? opts.onReceipt : null
+    let session = null
+    let totalDropped = 0
+
+    function emitStatus(reason) {
+      if (!onStatusChange) return
+      try {
+        onStatusChange(getState(), reason)
+      } catch {}
+    }
+
+    function clearTimer(s) {
+      if (s && s.readyTimer) {
+        clearTimeout(s.readyTimer)
+        s.readyTimer = null
+      }
+    }
+
+    function invalidate(reason = 'session-invalidated') {
+      if (!session) return ''
+      const oldId = session.previewSessionId || ''
+      clearTimer(session)
+      session.active = false
+      session.pendingSeeks.clear()
+      session = null
+      emitStatus(reason)
+      return oldId
+    }
+
+    function bindSession(cfg = {}) {
+      invalidate('rebind')
+      const totalFrames = Math.max(1, Math.round(num(cfg.totalFrames, num(cfg.canvas && cfg.canvas.totalFrames, 1))))
+      const fps = num(cfg.fps, num(cfg.canvas && cfg.canvas.fps, 30)) || 30
+      const expectedOrigin = normalizeExpectedOrigin(cfg.expectedOrigin)
+      const scopes = Array.isArray(cfg.scopes)
+        ? cfg.scopes.filter((x) => PREVIEW_ALLOWED_SCOPES.includes(x))
+        : [...PREVIEW_ALLOWED_SCOPES]
+      const targetWindow = cfg.targetWindow || (cfg.iframe && cfg.iframe.contentWindow) || null
+      session = {
+        active: true,
+        protocolVersion: PREVIEW_PROTOCOL_VERSION,
+        projectDir: String(cfg.projectDir || ''),
+        projectId: String(cfg.projectId || ''),
+        buildId: String(cfg.buildId || ''),
+        contentFingerprint: String(cfg.contentFingerprint || ''),
+        outputFingerprint: String(cfg.outputFingerprint || ''),
+        previewSessionId: String(cfg.previewSessionId || ''),
+        nonce: String(cfg.nonce || ''),
+        expectedOrigin,
+        scopes,
+        sandbox: PREVIEW_SANDBOX_ATTR,
+        iframe: cfg.iframe || null,
+        targetWindow,
+        fps,
+        totalFrames,
+        maxFrame: Math.max(0, totalFrames - 1),
+        ready: false,
+        protocolMode: 'handshaking',
+        degraded: false,
+        degradedReason: '',
+        capabilities: [],
+        seekSeq: 0,
+        lastAppliedSeq: 0,
+        lastAppliedFrame: null,
+        lastErrorCode: '',
+        receiptCount: 0,
+        droppedCount: 0,
+        pendingSeeks: new Map(),
+        readyTimer: null,
+        expiresAt: num(cfg.expiresAt, 0),
+        htmlUrl: String(cfg.htmlUrl || ''),
+      }
+      emitStatus('bound')
+      return getState()
+    }
+
+    function resolveTargetWindow(s) {
+      if (!s || !s.active) return null
+      if (s.iframe && s.iframe.contentWindow) {
+        s.targetWindow = s.iframe.contentWindow
+      }
+      return s.targetWindow || null
+    }
+
+    function postTargetOrigin(s) {
+      return s.expectedOrigin === 'null' ? '*' : s.expectedOrigin
+    }
+
+    function markLegacyDegraded(s, reason = 'LEGACY_PLAYER_NO_RECEIPT') {
+      if (!s || !s.active || session !== s) return
+      clearTimer(s)
+      s.ready = true
+      s.protocolMode = 'legacy-degraded'
+      s.degraded = true
+      s.degradedReason = reason
+      // 严禁伪造回执或能力：仅声明未确认降级
+      if (!Array.isArray(s.capabilities)) s.capabilities = []
+      emitStatus('legacy-degraded')
+    }
+
+    function sendInit() {
+      const s = session
+      const w = resolveTargetWindow(s)
+      if (!s || !s.active || !w) return { sent: false, reason: 'NO_ACTIVE_SESSION' }
+      const initMsg = {
+        type: 'dsh-preview-init',
+        protocolVersion: PREVIEW_PROTOCOL_VERSION,
+        projectId: s.projectId,
+        buildId: s.buildId,
+        contentFingerprint: s.contentFingerprint,
+        outputFingerprint: s.outputFingerprint,
+        previewSessionId: s.previewSessionId,
+        nonce: s.nonce,
+        fps: s.fps,
+        totalFrames: s.totalFrames,
+        scopes: [...s.scopes],
+      }
+      clearTimer(s)
+      s.readyTimer = setTimeout(() => {
+        if (session === s && s.active && !s.ready) {
+          markLegacyDegraded(s, 'LEGACY_PLAYER_NO_RECEIPT')
+        }
+      }, readyTimeoutMs)
+      try {
+        w.postMessage(initMsg, postTargetOrigin(s))
+      } catch {
+        return { sent: false, reason: 'POST_FAILED' }
+      }
+      return { sent: true, message: initMsg }
+    }
+
+    function sendSeek(rawFrame, seekOpts = {}) {
+      const s = session
+      const w = resolveTargetWindow(s)
+      if (!s || !s.active || !w) return { sent: false, reason: 'NO_ACTIVE_SESSION' }
+      if (!s.scopes.includes('preview:seek')) return { sent: false, reason: 'SCOPE_DENIED' }
+      if (typeof rawFrame !== 'number' || !Number.isFinite(rawFrame)) {
+        return { sent: false, reason: 'INVALID_FRAME' }
+      }
+      if (seekOpts.strict === true && (!Number.isInteger(rawFrame) || rawFrame < 0 || rawFrame > s.maxFrame)) {
+        return { sent: false, reason: 'FRAME_OUT_OF_RANGE' }
+      }
+      const frame = Math.max(0, Math.min(s.maxFrame, Math.floor(rawFrame)))
+      s.seekSeq += 1
+      const seq = s.seekSeq
+      const msg = {
+        type: 'dsh-seek',
+        protocolVersion: PREVIEW_PROTOCOL_VERSION,
+        projectId: s.projectId,
+        buildId: s.buildId,
+        contentFingerprint: s.contentFingerprint,
+        previewSessionId: s.previewSessionId,
+        nonce: s.nonce,
+        seekSeq: seq,
+        frame,
+      }
+      if (!s.degraded) {
+        s.pendingSeeks.set(seq, frame)
+        if (s.pendingSeeks.size > 64) {
+          const oldest = s.pendingSeeks.keys().next().value
+          if (oldest !== undefined) s.pendingSeeks.delete(oldest)
+        }
+      }
+      try {
+        w.postMessage(msg, postTargetOrigin(s))
+      } catch {
+        return { sent: false, reason: 'POST_FAILED' }
+      }
+      return { sent: true, degraded: s.degraded, seekSeq: seq, frame, message: msg }
+    }
+
+    function drop(reason) {
+      totalDropped += 1
+      if (session) session.droppedCount += 1
+      return { accepted: false, reason }
+    }
+
+    function handleMessage(event) {
+      const s = session
+      if (!s || !s.active) return drop('NO_ACTIVE_SESSION')
+      const win = resolveTargetWindow(s)
+      // 1) event.source === iframe.contentWindow
+      if (!event || !win || event.source !== win) return drop('INVALID_SOURCE')
+      // 2) origin 严格校验
+      if (typeof event.origin !== 'string' || event.origin !== s.expectedOrigin) return drop('INVALID_ORIGIN')
+
+      const msg = event.data
+      if (!msg || typeof msg !== 'object' || typeof msg.type !== 'string') return drop('INVALID_PAYLOAD')
+      if (msg.type !== 'dsh-preview-ready' && msg.type !== 'dsh-seek-receipt') return drop('UNHANDLED_TYPE')
+
+      // 3) protocolVersion & projectId
+      if (msg.protocolVersion !== PREVIEW_PROTOCOL_VERSION) return drop('INVALID_PROTOCOL_VERSION')
+      if (msg.projectId !== s.projectId) return drop('PROJECT_MISMATCH')
+      // 4) buildId & contentFingerprint
+      if (msg.buildId !== s.buildId) return drop('BUILD_MISMATCH')
+      if (msg.contentFingerprint !== undefined && msg.contentFingerprint !== s.contentFingerprint) return drop('FINGERPRINT_MISMATCH')
+      // 5) previewSessionId
+      if (msg.previewSessionId !== s.previewSessionId) return drop('SESSION_MISMATCH')
+      // 6) nonce
+      if (typeof msg.nonce !== 'string' || msg.nonce !== s.nonce) return drop('NONCE_MISMATCH')
+
+      if (msg.type === 'dsh-preview-ready') {
+        clearTimer(s)
+        const caps = Array.isArray(msg.capabilities) ? msg.capabilities.filter((c) => typeof c === 'string') : []
+        s.capabilities = [...new Set(caps)]
+        s.ready = true
+        const hasV2Receipt = s.capabilities.includes('seek') && s.capabilities.includes('seek-receipt')
+        if (hasV2Receipt) {
+          s.protocolMode = 'v2-verified'
+          s.degraded = false
+          s.degradedReason = ''
+        } else {
+          s.protocolMode = 'legacy-degraded'
+          s.degraded = true
+          s.degradedReason = 'CAPABILITIES_DEGRADED'
+        }
+        emitStatus('ready')
+        return { accepted: true, type: 'dsh-preview-ready', protocolMode: s.protocolMode, degraded: s.degraded, capabilities: [...s.capabilities] }
+      }
+
+      // 7) dsh-seek-receipt: seekSeq >= lastAppliedSeq + frame 整数与边界校验
+      const seq = msg.seekSeq
+      if (!Number.isInteger(seq) || seq < 1) return drop('INVALID_SEEK_SEQ')
+      if (seq > s.seekSeq) return drop('FUTURE_SEEK_SEQ')
+      if (seq < s.lastAppliedSeq) return drop('STALE_SEEK_SEQ')
+
+      const reqFrame = msg.requestedFrame
+      if (typeof reqFrame !== 'number' || !Number.isInteger(reqFrame) || reqFrame < 0 || reqFrame > s.maxFrame) {
+        return drop('INVALID_REQUESTED_FRAME')
+      }
+      if (s.pendingSeeks.has(seq) && s.pendingSeeks.get(seq) !== reqFrame) {
+        return drop('REQUESTED_FRAME_MISMATCH')
+      }
+
+      if (msg.status === 'applied') {
+        const actFrame = msg.actualFrame
+        if (typeof actFrame !== 'number' || !Number.isInteger(actFrame) || actFrame < 0 || actFrame > s.maxFrame) {
+          return drop('INVALID_ACTUAL_FRAME')
+        }
+        s.lastAppliedSeq = seq
+        s.lastAppliedFrame = actFrame
+        s.lastErrorCode = ''
+        s.receiptCount += 1
+        for (const kSeq of [...s.pendingSeeks.keys()]) {
+          if (kSeq <= seq) s.pendingSeeks.delete(kSeq)
+        }
+        const receipt = {
+          type: 'dsh-seek-receipt',
+          protocolVersion: PREVIEW_PROTOCOL_VERSION,
+          projectId: s.projectId,
+          buildId: s.buildId,
+          previewSessionId: s.previewSessionId,
+          seekSeq: seq,
+          requestedFrame: reqFrame,
+          actualFrame: actFrame,
+          status: 'applied',
+          errorCode: '',
+        }
+        if (onReceipt) {
+          try {
+            onReceipt(receipt)
+          } catch {}
+        }
+        emitStatus('receipt-applied')
+        return { accepted: true, ...receipt }
+      }
+
+      if (msg.status === 'error') {
+        if (typeof msg.errorCode !== 'string' || !msg.errorCode.trim()) return drop('MISSING_ERROR_CODE')
+        s.pendingSeeks.delete(seq)
+        s.lastErrorCode = msg.errorCode.trim()
+        s.receiptCount += 1
+        const receipt = {
+          type: 'dsh-seek-receipt',
+          protocolVersion: PREVIEW_PROTOCOL_VERSION,
+          projectId: s.projectId,
+          buildId: s.buildId,
+          previewSessionId: s.previewSessionId,
+          seekSeq: seq,
+          requestedFrame: reqFrame,
+          actualFrame: null,
+          status: 'error',
+          errorCode: s.lastErrorCode,
+        }
+        if (onReceipt) {
+          try {
+            onReceipt(receipt)
+          } catch {}
+        }
+        emitStatus('receipt-error')
+        return { accepted: true, ...receipt }
+      }
+
+      return drop('INVALID_RECEIPT_STATUS')
+    }
+
+    function getState() {
+      if (!session) {
+        return {
+          active: false,
+          protocolVersion: PREVIEW_PROTOCOL_VERSION,
+          sandbox: PREVIEW_SANDBOX_ATTR,
+          protocolMode: 'idle',
+          degraded: false,
+          degradedReason: '',
+          capabilities: [],
+          projectId: '',
+          buildId: '',
+          contentFingerprint: '',
+          outputFingerprint: '',
+          previewSessionId: '',
+          seekSeq: 0,
+          lastAppliedSeq: 0,
+          lastAppliedFrame: null,
+          lastErrorCode: '',
+          receiptCount: 0,
+          droppedCount: totalDropped,
+        }
+      }
+      return {
+        active: session.active,
+        protocolVersion: session.protocolVersion,
+        sandbox: session.sandbox,
+        expectedOrigin: session.expectedOrigin,
+        protocolMode: session.protocolMode,
+        ready: session.ready,
+        degraded: session.degraded,
+        degradedReason: session.degradedReason,
+        capabilities: [...session.capabilities],
+        projectDir: session.projectDir,
+        projectId: session.projectId,
+        buildId: session.buildId,
+        contentFingerprint: session.contentFingerprint,
+        outputFingerprint: session.outputFingerprint,
+        previewSessionId: session.previewSessionId,
+        seekSeq: session.seekSeq,
+        lastAppliedSeq: session.lastAppliedSeq,
+        lastAppliedFrame: session.lastAppliedFrame,
+        lastErrorCode: session.lastErrorCode,
+        receiptCount: session.receiptCount,
+        droppedCount: session.droppedCount,
+        maxFrame: session.maxFrame,
+        fps: session.fps,
+      }
+    }
+
+    return {
+      bindSession,
+      sendInit,
+      sendSeek,
+      handleMessage,
+      invalidate,
+      getState,
+    }
+  }
+
+  // 暴露协议控制器工厂供诊断与自动化安全单测直接核验真实实现
+  PK.__previewProtocol = Object.freeze({
+    PROTOCOL_VERSION: PREVIEW_PROTOCOL_VERSION,
+    SANDBOX_ATTR: PREVIEW_SANDBOX_ATTR,
+    ALLOWED_SCOPES: PREVIEW_ALLOWED_SCOPES,
+    createController: createPreviewProtocolController,
+  })
+
+  async function requestPreviewSession(projectDir) {
+    try {
+      return await PK.post('project/preview/session', { projectDir })
+    } catch (err) {
+      // 兼容旧版 client.js 尚未在白名单注册 project/preview/session 时的同源直连兜底
+      const msg = String((err && err.message) || '')
+      if (typeof window !== 'undefined' && typeof window.fetch === 'function' && /面板接口未开放|allow|404/i.test(msg)) {
+        const res = await window.fetch('/api/video-workbench/project/preview/session', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'same-origin',
+          body: JSON.stringify({ projectDir }),
+        })
+        const data = await res.json().catch(() => ({}))
+        if (!res.ok || data.ok === false) {
+          throw new Error(String((data && data.error) || `预览会话签发失败（HTTP ${res.status}）`))
+        }
+        return data
+      }
+      throw err
+    }
+  }
+
+  function revokePreviewSessionRemote(previewSessionId) {
+    if (!previewSessionId) return
+    PK.post('project/preview/revoke', { previewSessionId }).catch(() => {
+      if (typeof window !== 'undefined' && typeof window.fetch === 'function') {
+        window.fetch('/api/video-workbench/project/preview/revoke', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'same-origin',
+          body: JSON.stringify({ previewSessionId }),
+        }).catch(() => {})
+      }
+    })
+  }
+
+  function invalidatePreviewSession(k, reason = 'invalidated') {
+    if (!k) return
+    k.previewReqSeq = (k.previewReqSeq || 0) + 1
+    k.previewReqKey = ''
+    k.previewError = ''
+    k.iframeUrl = ''
+    if (k.previewCtrl) {
+      const oldSid = k.previewCtrl.invalidate(reason)
+      if (oldSid) revokePreviewSessionRemote(oldSid)
+    }
+  }
+
+  function paintPreviewNotice(k) {
+    if (!k || !k.notice || !k.env) return
+    const { server, s } = k.env
+    const project = (s && s.project) || {}
+    const aiCoded = server && server.engine === 'remotion' && server.authoringMode === 'ai-coded'
+    const st = k.previewCtrl ? k.previewCtrl.getState() : null
+    const degraded = Boolean(k.mode === 'html' && st && st.active && st.degraded)
+    const show = k.mode === 'html' && (aiCoded || degraded)
+    k.notice.hidden = !show
+    if (!show) return
+    let noticeLong = project.hasMp4
+      ? '当前显示 HTML5 骨架预演（点上方「成片」可看 AI 定制代码渲染的真实画面）'
+      : '当前显示 HTML5 文案 / 节奏骨架；AI 定制代码的真实画面会在「交付」渲染成片后出现'
+    let noticeShort = 'HTML5 骨架预演 · 非最终画面'
+    if (degraded) {
+      noticeLong = '检测到旧版预演器未响应协议 v2 回执，当前已显式降级为无帧回执模式（绝不伪造回执）'
+      noticeShort = '旧预演器 · 能力降级'
+    }
+    PK.clear(k.notice)
+    PK.append(k.notice, h('span.pk-sc-notice-l', null, noticeLong), h('span.pk-sc-notice-s', null, noticeShort))
+    k.notice.title = noticeLong
+  }
+
   /* ================================================================ the monitor screen (lives outside the re-rendered body) */
   // The studio re-renders its whole body after every host refresh. A <video>/<iframe> inside it would reload each time,
   // so the screen is one persistent element mounted in the studio frame and positioned over an empty "slot".
@@ -899,7 +1368,54 @@ a.pk-btn{text-decoration:none}
     // own stacking context for the studio frame: the screen's z-index must never rise above a dialog opened on top
     ctx.frame.el.style.isolation = 'isolate'
     ctx.frame.el.appendChild(host)
-    k = { frameEl: ctx.frame.el, host, stage, media, ovSafe, notice, region, slot: null, ro: null, ar: 16 / 9, visible: false, mode: '', video: null, videoUrl: '', iframe: null, iframeUrl: '', img: null, poster: null, audio: null, playing: false, raf: 0, frame: 0, env: null, lastPlayId: '' }
+    k = {
+      frameEl: ctx.frame.el,
+      host,
+      stage,
+      media,
+      ovSafe,
+      notice,
+      region,
+      slot: null,
+      ro: null,
+      ar: 16 / 9,
+      visible: false,
+      mode: '',
+      video: null,
+      videoUrl: '',
+      iframe: null,
+      iframeUrl: '',
+      img: null,
+      poster: null,
+      audio: null,
+      playing: false,
+      raf: 0,
+      frame: 0,
+      env: null,
+      lastPlayId: '',
+      previewCtrl: null,
+      previewReqKey: '',
+      previewReqSeq: 0,
+      previewError: '',
+      pendingInitialFrame: null,
+    }
+    k.previewCtrl = createPreviewProtocolController({
+      onStatusChange(st, reason) {
+        paintPreviewNotice(k)
+        if ((reason === 'ready' || reason === 'legacy-degraded') && k.pendingInitialFrame !== null) {
+          const targetFrame = k.pendingInitialFrame
+          k.pendingInitialFrame = null
+          postToDraft(k, { type: 'dsh-seek', frame: targetFrame })
+        }
+      },
+      onReceipt(receipt) {
+        if (receipt.status === 'applied' && k.env) {
+          const fps = fpsOf(k.env.server)
+          k.lastAppliedFrame = receipt.actualFrame
+          if (!k.playing) onScreenTime(k, receipt.actualFrame / fps)
+        }
+      },
+    })
     const sync = () => {
       const slot = k.slot
       const fr = k.frameEl
@@ -971,7 +1487,11 @@ a.pk-btn{text-decoration:none}
       }
     }
     const onWin = () => sync()
+    const onPreviewMsg = (ev) => {
+      if (k.previewCtrl) k.previewCtrl.handleMessage(ev)
+    }
     window.addEventListener('resize', onWin)
+    window.addEventListener('message', onPreviewMsg)
     fr0(ctx).addEventListener('scroll', onWin, true)
     ctx.frame.layer.addEventListener('transitionend', onWin)
     const mo = new MutationObserver(() => requestAnimationFrame(sync))
@@ -982,10 +1502,12 @@ a.pk-btn{text-decoration:none}
     region.addEventListener('pointerdown', (ev) => regionDown(k, ev))
     ctx.onCleanup(() => {
       window.removeEventListener('resize', onWin)
+      window.removeEventListener('message', onPreviewMsg)
       clearInterval(iv)
       mo.disconnect()
       if (k.ro) k.ro.disconnect()
       stopPlayback(k)
+      invalidatePreviewSession(k, 'cleanup')
       try {
         if (k.video) k.video.pause()
       } catch {}
@@ -1007,17 +1529,16 @@ a.pk-btn{text-decoration:none}
     }
   }
   function postToDraft(k, msg) {
-    const w = k.iframe && k.iframe.contentWindow
-    if (!w) return
-    try {
-      if (msg.type === 'dsh-seek' && typeof w.__seekToFrame === 'function') {
-        w.__seekToFrame(msg.frame)
-        return
+    if (!k || !msg || typeof msg !== 'object') return
+    if (msg.type === 'dsh-seek') {
+      if (k.previewCtrl) {
+        const res = k.previewCtrl.sendSeek(num(msg.frame, 0))
+        if (!res.sent && res.reason === 'NO_ACTIVE_SESSION') {
+          k.pendingInitialFrame = Math.max(0, Math.floor(num(msg.frame, 0)))
+        }
       }
-    } catch {}
-    try {
-      w.postMessage(msg, '*')
-    } catch {}
+      return
+    }
   }
   function screenTime(k) {
     const env = k.env
@@ -1202,6 +1723,11 @@ a.pk-btn{text-decoration:none}
     // studio is still re-loading)
     const dir = (s.project && s.project.projectDir) || PK.dir()
     if (L.dir !== dir) {
+      // 切换工程立即废止旧预览会话，防止旧 iframe 延迟回执污染新工程状态
+      if (ctx && ctx.local && ctx.local.__scScreen) {
+        stopPlayback(ctx.local.__scScreen)
+        invalidatePreviewSession(ctx.local.__scScreen, 'project-switched')
+      }
       // the project was switched while the studio stayed open: park unsaved edits per project (switching back restores them)
       L.stash = L.stash || {}
       if (L.dir && isDirty(L)) {
@@ -1953,7 +2479,10 @@ a.pk-btn{text-decoration:none}
           k.video.pause()
         } catch {}
       }
-      if (k.mode === 'html') stopPlayback(k)
+      if (k.mode === 'html') {
+        stopPlayback(k)
+        invalidatePreviewSession(k, 'mode-switch')
+      }
       PK.clear(k.media)
       k.iframe = mode === 'html' ? k.iframe : null
       if (mode !== 'html') k.iframeUrl = ''
@@ -1978,21 +2507,89 @@ a.pk-btn{text-decoration:none}
         k.media.appendChild(k.video)
       }
     } else if (mode === 'html') {
-      const url = `${fileUrl('index.html', hash(server.updatedAt || ''))}&preview=1`
-      if (!k.iframe || k.iframeUrl !== url) {
+      const projectDir = (s.project && s.project.projectDir) || PK.dir()
+      const buildKey = hash(`${projectDir}|${server.updatedAt || ''}|${W}x${H}@${fpsOf(server)}|${num(server.totalDurationInFrames)}|${(server.scenes || []).length}|${env.mediaVer}`)
+      if (projectDir && k.previewReqKey !== buildKey) {
         stopPlayback(k)
-        const ifr = h('iframe', { src: url, title: 'HTML5 动态预演', sandbox: 'allow-scripts allow-same-origin', loading: 'eager' })
-        ifr.addEventListener('load', () => {
-          const e = k.env
-          if (!e) return
-          const sc = findScene(e.server, e.L.sel) || {}
-          k.frame = Math.floor(num(sc.startSec) * fpsOf(e.server))
-          setTimeout(() => postToDraft(k, { type: 'dsh-seek', frame: k.frame }), 120)
-        })
-        k.iframe = ifr
-        k.iframeUrl = url
+        invalidatePreviewSession(k, 'project-or-build-changed')
+        k.iframe = null
+        k.previewReqKey = buildKey
+        const reqSeq = k.previewReqSeq
         PK.clear(k.media)
-        k.media.appendChild(ifr)
+        k.media.appendChild(
+          h('div.pk-sc-poster', null, thumbImg(poster), h('div.pk-sc-poster-c', null, h('b', null, '正在建立安全预览沙箱…'), h('span', null, '正在校验构建指纹并签发最小权限预览票据'))),
+        )
+        requestPreviewSession(projectDir)
+          .then((sess) => {
+            if (!sess || sess.ok === false || !sess.urls || !sess.urls.html) {
+              throw new Error((sess && sess.error) || '未能签发预览会话')
+            }
+            // 防并发竞态：期间如已切工程、切构建或切模式，立即撤销并丢弃过期会话
+            if (k.previewReqSeq !== reqSeq || k.mode !== 'html' || !k.host.isConnected) {
+              revokePreviewSessionRemote(sess.previewSessionId)
+              return
+            }
+            const ifr = h('iframe', {
+              src: sess.urls.html,
+              title: 'HTML5 动态预演',
+              sandbox: PREVIEW_SANDBOX_ATTR,
+              referrerpolicy: 'no-referrer',
+              loading: 'eager',
+            })
+            k.iframe = ifr
+            k.iframeUrl = sess.urls.html
+            k.previewCtrl.bindSession({
+              iframe: ifr,
+              projectDir,
+              projectId: sess.projectId,
+              buildId: sess.buildId,
+              contentFingerprint: sess.contentFingerprint,
+              outputFingerprint: sess.outputFingerprint,
+              previewSessionId: sess.previewSessionId,
+              nonce: sess.nonce,
+              expectedOrigin: sess.expectedOrigin || 'null',
+              scopes: sess.scopes,
+              canvas: sess.canvas,
+              fps: (sess.canvas && sess.canvas.fps) || fpsOf(server),
+              totalFrames: (sess.canvas && sess.canvas.totalFrames) || num(server.totalDurationInFrames) || Math.max(1, Math.round(num(server.totalDurationSec) * fpsOf(server))),
+              expiresAt: sess.expiresAt,
+              htmlUrl: sess.urls.html,
+            })
+            ifr.addEventListener('load', () => {
+              if (k.previewReqSeq !== reqSeq || k.iframe !== ifr) return
+              const e = k.env
+              if (!e) return
+              const sc = findScene(e.server, e.L.sel) || {}
+              k.frame = Math.max(0, Math.floor(num(sc.startSec) * fpsOf(e.server)))
+              k.pendingInitialFrame = k.frame
+              k.previewCtrl.sendInit()
+            })
+            PK.clear(k.media)
+            k.media.appendChild(ifr)
+            paintPreviewNotice(k)
+          })
+          .catch((err) => {
+            if (k.previewReqSeq !== reqSeq || k.mode !== 'html') return
+            k.previewError = String((err && err.message) || err || '安全预览初始化失败')
+            PK.clear(k.media)
+            k.media.appendChild(
+              h(
+                'div.pk-sc-poster',
+                null,
+                thumbImg(poster),
+                h(
+                  'div.pk-sc-poster-c',
+                  null,
+                  h('b', null, '安全预览会话初始化失败'),
+                  h('span', null, k.previewError),
+                  ui.btn('重试安全预演', () => {
+                    k.previewReqKey = ''
+                    env.rr()
+                  }, { kind: 'primary', icon: 'refresh', size: 'sm' }),
+                ),
+              ),
+            )
+          })
       }
     } else if (mode === 'snap') {
       const url = fileUrl('output/snapshot-3x3.png', env.mediaVer)
@@ -2020,15 +2617,7 @@ a.pk-btn{text-decoration:none}
         ),
       )
     }
-    // the HTML skeleton of an AI-coded Remotion project is only an approximation of the real picture
-    const aiCoded = server.engine === 'remotion' && server.authoringMode === 'ai-coded'
-    k.notice.hidden = !(mode === 'html' && aiCoded)
-    const noticeLong = project.hasMp4
-      ? '当前显示 HTML5 骨架预演（点上方「成片」可看 AI 定制代码渲染的真实画面）'
-      : '当前显示 HTML5 文案 / 节奏骨架；AI 定制代码的真实画面会在「交付」渲染成片后出现'
-    PK.clear(k.notice)
-    PK.append(k.notice, h('span.pk-sc-notice-l', null, noticeLong), h('span.pk-sc-notice-s', null, 'HTML5 骨架预演 · 非最终画面'))
-    k.notice.title = noticeLong
+    paintPreviewNotice(k)
     // safe-zone guides
     PK.clear(k.ovSafe)
     const pf = L.ui.safe && L.safe && L.safe.preflight

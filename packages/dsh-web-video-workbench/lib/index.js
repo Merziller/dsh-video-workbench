@@ -93,12 +93,15 @@ import {
   detectGenre,
   discardStagedCloudAsset,
   exportProjectMotionMd,
+  exportTemplatesJson,
   extractJsonFromLlmText,
   generateCloudMediaAsset,
   getCloudMediaConfigSummary,
+  getDirectorSystemPrompt,
   getGenreProfile,
   getPlazaTemplate,
   GENRE_PROFILES,
+  listDirectorPromptCatalog,
   listGenresForPrompt,
   listPlazaTemplates,
   listStagedCloudAssets,
@@ -151,12 +154,13 @@ import {
   styleSelectionValue,
 } from '../../dsh-tool-media/style-presets.js'
 import { DELIVERY_ROUTES, handleDeliveryApiRequest, isDeliveryRoute } from './routes-delivery.js'
-import { handleProjectApiRequest, isProjectRoute, PROJECT_ROUTES } from './routes-project.js'
+import { handleProjectApiRequest, isProjectRoute, PREVIEW_ROUTES, PROJECT_ROUTES } from './routes-project.js'
 import { COVER_ROUTES, handleCoverApiRequest, isCoverRoute } from './routes-cover.js'
 import { handlePlazaCommunityApiRequest, isPlazaCommunityRoute, PLAZA_COMMUNITY_ROUTES } from './routes-plaza.js'
 import { handleTalkApiRequest, isTalkRoute, TALK_ROUTES } from './routes-talk.js'
 import { ANIME_ROUTES, handleAnimeApiRequest, isAnimeRoute } from './routes-anime.js'
 import { CONNECTION_TEST_ROUTES, handleConnectionTestApiRequest, isConnectionTestRoute } from './routes-connection-test.js'
+import { handleOpcApiRequest, isOpcRoute, OPC_ROUTES } from './routes-opc.js'
 import { buildPolishContext, buildPolishRequest, buildPolishUserPayload, renderPolishResult } from './polish-brief.js'
 import { maybeStartAsrAutoInstall } from '../../dsh-tool-media/speech-recognition.js'
 
@@ -723,7 +727,7 @@ export function workbenchActivity() {
   return { runs, jobs }
 }
 
-export async function handleWorkbenchApiRequest(req) {
+export async function handleWorkbenchApiRequest(req, opts = {}) {
   const url = new URL(req.url, 'http://localhost')
   const pathname = url.pathname
 
@@ -2740,6 +2744,33 @@ export async function handleWorkbenchApiRequest(req) {
       return serveFileWithRange(req, targetFile, contentType)
     }
 
+    if (pathname === '/api/video-workbench/story-prompts' && (req.method === 'GET' || req.method === 'POST')) {
+      const body = req.method === 'POST' ? await parseRequestJson(req) : {}
+      const q = url.searchParams
+      const action = String(body.action || q.get('action') || (q.get('step') || body.step ? 'get' : 'list')).trim()
+      const preset = String(body.preset || q.get('preset') || 'wedding_film').trim()
+      const adaptMode = String(body.adaptMode || q.get('adaptMode') || 'moderate').trim()
+      const step = String(body.step || q.get('step') || 'step1_script').trim()
+      const projectLock = body.projectLock && typeof body.projectLock === 'object' ? body.projectLock : null
+      const customOverrides = body.customOverrides && typeof body.customOverrides === 'object' ? body.customOverrides : null
+      if (action === 'export_json') {
+        const json = exportTemplatesJson(customOverrides, { preset, adaptMode, projectLock })
+        return jsonResponse({ ok: true, preset, adaptMode, charCount: json.length, json })
+      }
+      if (action === 'get' || action === 'assemble') {
+        const systemPrompt = getDirectorSystemPrompt({ step, preset, adaptMode, projectLock, customOverrides })
+        return jsonResponse({
+          ok: true,
+          step,
+          preset,
+          adaptMode,
+          charCount: systemPrompt.length,
+          systemPrompt,
+        })
+      }
+      return jsonResponse({ ok: true, ...listDirectorPromptCatalog() })
+    }
+
     if (isDeliveryRoute(pathname)) return await handleDeliveryApiRequest(req, url)
     if (isProjectRoute(pathname)) return await handleProjectApiRequest(req, url, { createBackgroundJob })
     if (isCoverRoute(pathname)) return await handleCoverApiRequest(req, url, { createBackgroundJob })
@@ -2747,6 +2778,7 @@ export async function handleWorkbenchApiRequest(req) {
     if (isTalkRoute(pathname)) return await handleTalkApiRequest(req, url, { createBackgroundJob, renderProject: (a) => executeVideoRender({ ...a, engine: 'remotion' }) })
     if (isConnectionTestRoute(pathname)) return await handleConnectionTestApiRequest(req, url)
     if (isAnimeRoute(pathname)) return await handleAnimeApiRequest(req, url, { createBackgroundJob })
+    if (isOpcRoute(pathname)) return await handleOpcApiRequest(req, url, opts)
     return jsonResponse({ ok: false, error: `Route not found: ${pathname}` }, 404)
   } catch (err) {
     return jsonResponse({ ok: false, error: err?.message || String(err) }, 500)
@@ -2844,13 +2876,16 @@ export function apply(ctx) {
       { path: '/api/video-workbench/skin/upload', methods: ['POST'] },
       { path: '/api/video-workbench/skin', methods: ['GET'] },
       { path: '/api/video-workbench/asset', methods: ['GET'] },
+      { path: '/api/video-workbench/story-prompts', methods: ['GET', 'POST'] },
       ...DELIVERY_ROUTES,
       ...PROJECT_ROUTES,
+      ...PREVIEW_ROUTES,
       ...COVER_ROUTES,
       ...PLAZA_COMMUNITY_ROUTES,
       ...TALK_ROUTES,
       ...CONNECTION_TEST_ROUTES,
       ...ANIME_ROUTES,
+      ...OPC_ROUTES,
     ]
     for (const r of routes) {
       try {

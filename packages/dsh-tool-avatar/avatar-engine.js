@@ -17,6 +17,7 @@ import {
   createAbortError,
   ffmpegAmixNoRescale,
   ffmpegPadTo,
+  getWorkbenchTmpDir,
   loadEnv,
   probeAudioDuration,
   readScriptJson,
@@ -123,10 +124,211 @@ export function resolveSafeAvatarLayout(rawLayout) {
   return 'pip-br'
 }
 
+export const ALPHA_STATUS = Object.freeze({
+  NO_ALPHA: 'no_alpha',
+  ALL_TRANSPARENT: 'all_transparent',
+  ALL_OPAQUE: 'all_opaque',
+  VALID_ALPHA: 'valid_alpha',
+})
+
+const ALPHA_PIX_FMT_RE = /(?:yuva|rgba|bgra|argb|abgr|gbrap|ya8|ya16|ayuv|pal8)/i
+
 /**
- * Probe video / pixel format metadata cleanly with ffprobe.
+ * Classify sampled 8-bit alpha values [0..255] into explicit grades:
+ * `no_alpha | all_transparent | all_opaque | valid_alpha`.
  */
-export async function probeVideoStream(filePath, signal) {
+export function classifyAlphaSamples(alphaBytes, { transparentThreshold = 8, opaqueThreshold = 247 } = {}) {
+  const len = alphaBytes?.length || 0
+  if (len === 0) {
+    return {
+      alphaStatus: ALPHA_STATUS.NO_ALPHA,
+      sampleCount: 0,
+      minAlpha: null,
+      maxAlpha: null,
+      transparentRatio: 0,
+      opaqueRatio: 0,
+      semiTransparentRatio: 0,
+    }
+  }
+  let minAlpha = 255
+  let maxAlpha = 0
+  let transparentCount = 0
+  let opaqueCount = 0
+  let semiCount = 0
+  for (let i = 0; i < len; i++) {
+    const a = alphaBytes[i]
+    if (a < minAlpha) minAlpha = a
+    if (a > maxAlpha) maxAlpha = a
+    if (a <= transparentThreshold) transparentCount++
+    else if (a >= opaqueThreshold) opaqueCount++
+    else semiCount++
+  }
+  let alphaStatus = ALPHA_STATUS.VALID_ALPHA
+  if (maxAlpha <= transparentThreshold) {
+    alphaStatus = ALPHA_STATUS.ALL_TRANSPARENT
+  } else if (minAlpha >= opaqueThreshold) {
+    alphaStatus = ALPHA_STATUS.ALL_OPAQUE
+  }
+  return {
+    alphaStatus,
+    sampleCount: len,
+    minAlpha,
+    maxAlpha,
+    transparentRatio: Number((transparentCount / len).toFixed(4)),
+    opaqueRatio: Number((opaqueCount / len).toFixed(4)),
+    semiTransparentRatio: Number((semiCount / len).toFixed(4)),
+  }
+}
+
+/**
+ * Lightweight FFmpeg pixel-sampling inspection of a video/image alpha plane.
+ * Never masks probe failures with a synthetic `yuva420p` default.
+ */
+export async function inspectVideoAlphaChannel(
+  filePath,
+  { signal, codec = '', pixFmt = '', hasAlphaHint = null, sampleFrames = 3 } = {},
+) {
+  let detectedCodec = String(codec || '')
+  let detectedPixFmt = String(pixFmt || '')
+  let formatHasAlpha = hasAlphaHint
+
+  if (formatHasAlpha === null || !detectedPixFmt) {
+    const { ffprobe } = resolveBinaries()
+    const probeRes = await runCommandRedirected(
+      ffprobe,
+      [
+        '-v', 'error',
+        '-show_entries', 'stream=codec_name,codec_type,pix_fmt:stream_tags=alpha_mode',
+        '-of', 'json',
+        filePath,
+      ],
+      { timeoutMs: 25_000, signal },
+    )
+    if (probeRes.code !== 0) {
+      return {
+        alphaStatus: ALPHA_STATUS.NO_ALPHA,
+        hasAlphaChannel: false,
+        verified: false,
+        codec: detectedCodec,
+        pixFmt: detectedPixFmt,
+        sampleCount: 0,
+        minAlpha: null,
+        maxAlpha: null,
+        transparentRatio: 0,
+        opaqueRatio: 0,
+        semiTransparentRatio: 0,
+        probeError: `ffprobe failed: ${String(probeRes.stderr || '').trim().slice(0, 240)}`,
+      }
+    }
+    let parsed = {}
+    try {
+      parsed = JSON.parse(probeRes.stdout || '{}')
+    } catch {}
+    const v = (parsed.streams || []).find((s) => s.codec_type === 'video') || {}
+    detectedCodec = detectedCodec || String(v.codec_name || '')
+    detectedPixFmt = detectedPixFmt || String(v.pix_fmt || '')
+    const alphaTag = String(v.tags?.alpha_mode ?? v.tags?.ALPHA_MODE ?? '').trim() === '1'
+    formatHasAlpha = Boolean(alphaTag || ALPHA_PIX_FMT_RE.test(detectedPixFmt))
+  }
+
+  if (!formatHasAlpha) {
+    return {
+      alphaStatus: ALPHA_STATUS.NO_ALPHA,
+      hasAlphaChannel: false,
+      verified: true,
+      codec: detectedCodec,
+      pixFmt: detectedPixFmt,
+      sampleCount: 0,
+      minAlpha: null,
+      maxAlpha: null,
+      transparentRatio: 0,
+      opaqueRatio: 0,
+      semiTransparentRatio: 0,
+      probeError: '',
+    }
+  }
+
+  const { ffmpeg } = resolveBinaries()
+  const tmpDir = getWorkbenchTmpDir()
+  const tmpAlpha = join(tmpDir, `alpha-probe-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.gray`)
+  const framesToSample = Math.max(1, Math.min(8, Number(sampleFrames) || 3))
+  const preferredDecoders =
+    detectedCodec === 'vp8'
+      ? [['-c:v', 'libvpx'], []]
+      : detectedCodec === 'vp9'
+        ? [['-c:v', 'libvpx-vp9'], []]
+        : [[]]
+
+  let lastErr = ''
+  try {
+    for (const decArgs of preferredDecoders) {
+      try { unlinkSync(tmpAlpha) } catch {}
+      const res = await runCommandRedirected(
+        ffmpeg,
+        [
+          '-y',
+          '-hide_banner',
+          '-v', 'error',
+          ...decArgs,
+          '-i', filePath,
+          '-an', '-sn', '-dn',
+          '-vf', 'scale=64:64:flags=neighbor,format=rgba,alphaextract',
+          '-frames:v', String(framesToSample),
+          '-f', 'rawvideo',
+          '-pix_fmt', 'gray',
+          tmpAlpha,
+        ],
+        { timeoutMs: 25_000, signal },
+      )
+      if (res.code === 0 && existsSync(tmpAlpha)) {
+        const rawAlpha = readFileSync(tmpAlpha)
+        if (rawAlpha.length > 0) {
+          const stats = classifyAlphaSamples(rawAlpha)
+          return {
+            ...stats,
+            hasAlphaChannel: true,
+            verified: true,
+            codec: detectedCodec,
+            pixFmt: detectedPixFmt,
+            probeError: '',
+          }
+        }
+        lastErr = 'FFmpeg alpha extraction produced 0 bytes'
+      } else {
+        lastErr = String(res.stderr || `ffmpeg exited with code ${res.code}`).trim().slice(0, 240)
+      }
+    }
+  } finally {
+    try { unlinkSync(tmpAlpha) } catch {}
+  }
+
+  return {
+    alphaStatus: ALPHA_STATUS.NO_ALPHA,
+    hasAlphaChannel: Boolean(formatHasAlpha),
+    verified: false,
+    codec: detectedCodec,
+    pixFmt: detectedPixFmt,
+    sampleCount: 0,
+    minAlpha: null,
+    maxAlpha: null,
+    transparentRatio: 0,
+    opaqueRatio: 0,
+    semiTransparentRatio: 0,
+    probeError: lastErr || 'Failed to sample alpha pixels',
+  }
+}
+
+/**
+ * Probe video / pixel format metadata cleanly with ffprobe, plus lightweight pixel-level alpha verification.
+ */
+export async function probeVideoStream(filePath, signalOrOptions = undefined) {
+  const isAbortSignal =
+    signalOrOptions &&
+    typeof signalOrOptions === 'object' &&
+    ('aborted' in signalOrOptions || typeof signalOrOptions.addEventListener === 'function')
+  const opts = isAbortSignal ? { signal: signalOrOptions } : (signalOrOptions && typeof signalOrOptions === 'object' ? signalOrOptions : {})
+  const { signal, verifyAlpha = true, sampleFrames = 3 } = opts
+
   const { ffprobe } = resolveBinaries()
   const res = await runCommandRedirected(
     ffprobe,
@@ -144,84 +346,174 @@ export async function probeVideoStream(filePath, signal) {
   const parsed = JSON.parse(res.stdout || '{}')
   const v = (parsed.streams || []).find((s) => s.codec_type === 'video') || {}
   const a = (parsed.streams || []).find((s) => s.codec_type === 'audio')
-  const pixFmt = String(v.pix_fmt || '')
+  const rawPixFmt = String(v.pix_fmt || '')
+  const codec = String(v.codec_name || '')
   // VP8/VP9 WebM keeps alpha in a side channel: ffprobe's native decoder reports yuv420p plus `alpha_mode=1`
   const alphaTag = String(v.tags?.alpha_mode ?? v.tags?.ALPHA_MODE ?? '').trim() === '1'
+  const hasAlphaChannel = Boolean(alphaTag || ALPHA_PIX_FMT_RE.test(rawPixFmt))
+
+  let alphaInspection = null
+  let alphaStatus = hasAlphaChannel ? 'unverified' : ALPHA_STATUS.NO_ALPHA
+  if (verifyAlpha) {
+    alphaInspection = await inspectVideoAlphaChannel(filePath, {
+      signal,
+      codec,
+      pixFmt: rawPixFmt,
+      hasAlphaHint: hasAlphaChannel,
+      sampleFrames,
+    })
+    alphaStatus = alphaInspection.alphaStatus
+  }
+
+  // Never mask probe failures with a synthetic `yuva420p` default: only promote yuv420p+alpha_mode=1 when alpha is present
+  const reportedPixFmt =
+    alphaTag && rawPixFmt === 'yuv420p' && (!verifyAlpha || (alphaInspection?.verified && alphaStatus !== ALPHA_STATUS.NO_ALPHA))
+      ? 'yuva420p'
+      : rawPixFmt
+
+  const hasAlpha = verifyAlpha
+    ? alphaStatus === ALPHA_STATUS.VALID_ALPHA
+    : hasAlphaChannel
+
   return {
     durationSec: Number(Number(parsed?.format?.duration || 0).toFixed(3)),
     width: Number(v.width || 0),
     height: Number(v.height || 0),
-    codec: String(v.codec_name || ''),
-    pixFmt: alphaTag && pixFmt === 'yuv420p' ? 'yuva420p' : pixFmt,
-    hasAlpha: alphaTag || pixFmt.includes('yuva') || pixFmt.includes('rgba') || pixFmt.includes('argb'),
+    codec,
+    pixFmt: reportedPixFmt,
+    rawPixFmt,
+    hasAlphaChannel,
+    hasAlpha,
+    alphaStatus,
+    alphaInspection,
     hasAudio: Boolean(a),
   }
 }
 
 /**
  * Extract per-frame speech RMS mouth-open envelope [0..1] from any audio/WAV file.
+ * When audio decoding fails and falls back to synthetic sine wave, explicitly returns
+ * `{ envelope, drivingSource: 'synthetic_fallback', degraded: true, degradedReason }`.
+ * When `strict: true`, throws instead of silently returning synthetic wave.
  */
-export async function extractAudioRmsEnvelope(audioPath, fps = 30, durationSec = 5, signal) {
+export async function extractAudioRmsEnvelope(audioPath, fps = 30, durationSec = 5, signalOrOptions = undefined, extraOptions = {}) {
+  const isAbortSignal =
+    signalOrOptions &&
+    typeof signalOrOptions === 'object' &&
+    ('aborted' in signalOrOptions || typeof signalOrOptions.addEventListener === 'function')
+  const opts = isAbortSignal
+    ? (extraOptions && typeof extraOptions === 'object' ? extraOptions : {})
+    : { ...(signalOrOptions && typeof signalOrOptions === 'object' ? signalOrOptions : {}), ...(extraOptions && typeof extraOptions === 'object' ? extraOptions : {}) }
+  const signal = isAbortSignal ? signalOrOptions : opts.signal
+  const strict = Boolean(opts.strict)
+
   const totalFrames = Math.max(15, Math.ceil(durationSec * fps))
   const env = new Array(totalFrames).fill(0.08)
-  try {
-    const tmpPcm = join(REPO_ROOT, '.tmp', `avatar-pcm-${Date.now()}.wav`)
-    mkdirSync(dirname(tmpPcm), { recursive: true })
-    const { ffmpeg } = resolveBinaries()
-    await runCommandRedirected(
-      ffmpeg,
-      ['-y', '-i', audioPath, '-ac', '1', '-ar', '8000', '-f', 'wav', tmpPcm],
-      { timeoutMs: 30_000, signal },
-    )
-    if (existsSync(tmpPcm)) {
-      const buf = readFileSync(tmpPcm)
-      try { unlinkSync(tmpPcm) } catch {}
-      // Find 'data' chunk
-      let offset = 12
-      let dataStart = 44
-      let dataLen = Math.max(0, buf.length - 44)
-      while (offset + 8 <= buf.length) {
-        const cid = buf.toString('ascii', offset, offset + 4)
-        const csz = buf.readUInt32LE(offset + 4)
-        if (cid === 'data') {
-          dataStart = offset + 8
-          dataLen = Math.min(csz, buf.length - dataStart)
-          break
-        }
-        offset += 8 + csz + (csz % 2)
-      }
-      const samplesCount = Math.floor(dataLen / 2)
-      const samplesPerFrame = Math.max(1, Math.floor(8000 / fps))
-      let peakRms = 0.01
-      const rawRms = []
-      for (let f = 0; f < totalFrames; f++) {
-        const startS = Math.floor(f * samplesPerFrame)
-        let sumSq = 0
-        let count = 0
-        for (let i = 0; i < samplesPerFrame; i++) {
-          const sIdx = startS + i
-          if (sIdx < samplesCount) {
-            const v = buf.readInt16LE(dataStart + sIdx * 2) / 32768
-            sumSq += v * v
-            count++
+  let degradedReason = ''
+
+  if (!audioPath || !existsSync(audioPath)) {
+    degradedReason = `音频文件不存在: ${String(audioPath || '(empty)')}`
+  } else {
+    const tmpPcm = join(getWorkbenchTmpDir(), `avatar-pcm-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.wav`)
+    try {
+      mkdirSync(dirname(tmpPcm), { recursive: true })
+      const { ffmpeg } = resolveBinaries()
+      const ffRes = await runCommandRedirected(
+        ffmpeg,
+        ['-y', '-hide_banner', '-v', 'error', '-i', audioPath, '-ac', '1', '-ar', '8000', '-f', 'wav', tmpPcm],
+        { timeoutMs: 30_000, signal },
+      )
+      if (ffRes.code !== 0 || !existsSync(tmpPcm)) {
+        degradedReason = `FFmpeg 解码音频失败 (code=${ffRes.code}): ${String(ffRes.stderr || '未输出 PCM 文件').trim().slice(0, 200)}`
+      } else {
+        const buf = readFileSync(tmpPcm)
+        if (buf.length < 44) {
+          degradedReason = `解码后的 WAV 过短 (${buf.length} bytes)`
+        } else {
+          // Find 'data' chunk
+          let offset = 12
+          let dataStart = -1
+          let dataLen = 0
+          while (offset + 8 <= buf.length) {
+            const cid = buf.toString('ascii', offset, offset + 4)
+            const csz = buf.readUInt32LE(offset + 4)
+            if (cid === 'data') {
+              dataStart = offset + 8
+              dataLen = Math.min(csz, buf.length - dataStart)
+              break
+            }
+            offset += 8 + csz + (csz % 2)
+          }
+          const samplesCount = dataStart >= 0 ? Math.floor(dataLen / 2) : 0
+          if (samplesCount <= 0) {
+            degradedReason = 'WAV 音频中未找到有效 PCM 采样数据'
+          } else {
+            const samplesPerFrame = Math.max(1, Math.floor(8000 / fps))
+            let peakRms = 0.01
+            const rawRms = []
+            for (let f = 0; f < totalFrames; f++) {
+              const startS = Math.floor(f * samplesPerFrame)
+              let sumSq = 0
+              let count = 0
+              for (let i = 0; i < samplesPerFrame; i++) {
+                const sIdx = startS + i
+                if (sIdx < samplesCount) {
+                  const v = buf.readInt16LE(dataStart + sIdx * 2) / 32768
+                  sumSq += v * v
+                  count++
+                }
+              }
+              const rms = count > 0 ? Math.sqrt(sumSq / count) : 0
+              if (rms > peakRms) peakRms = rms
+              rawRms.push(rms)
+            }
+            for (let f = 0; f < totalFrames; f++) {
+              env[f] = Math.min(1, Math.max(0.04, Number((rawRms[f] / (peakRms * 0.72)).toFixed(3))))
+            }
+            return {
+              envelope: env,
+              drivingSource: 'audio_rms',
+              degraded: false,
+              degradedReason: '',
+              fps,
+              totalFrames,
+              peakRms: Number(peakRms.toFixed(6)),
+              audioPath: String(audioPath),
+            }
           }
         }
-        const rms = count > 0 ? Math.sqrt(sumSq / count) : 0
-        if (rms > peakRms) peakRms = rms
-        rawRms.push(rms)
       }
-      for (let f = 0; f < totalFrames; f++) {
-        env[f] = Math.min(1, Math.max(0.04, Number((rawRms[f] / (peakRms * 0.72)).toFixed(3))))
-      }
-      return env
+    } catch (err) {
+      if (err?.name === 'AbortError') throw err
+      degradedReason = `音频 RMS 提取异常: ${String(err?.message || err).slice(0, 200)}`
+    } finally {
+      try { unlinkSync(tmpPcm) } catch {}
     }
-  } catch (err) {
-    if (err?.name === 'AbortError') throw err
   }
+
+  const finalReason = degradedReason || '音频解析失败，无法提取真实口型 RMS 包络'
+  if (strict) {
+    const err = new Error(`AUDIO_RMS_DEGRADED: ${finalReason}`)
+    err.code = 'AUDIO_RMS_DEGRADED'
+    err.drivingSource = 'synthetic_fallback'
+    err.degraded = true
+    err.degradedReason = finalReason
+    throw err
+  }
+
   for (let f = 0; f < totalFrames; f++) {
     env[f] = Number((0.25 + 0.55 * Math.abs(Math.sin(f * 0.42) * Math.cos(f * 0.19))).toFixed(3))
   }
-  return env
+  return {
+    envelope: env,
+    drivingSource: 'synthetic_fallback',
+    degraded: true,
+    degradedReason: finalReason,
+    fps,
+    totalFrames,
+    peakRms: 0,
+    audioPath: String(audioPath || ''),
+  }
 }
 
 /**
@@ -348,7 +640,12 @@ async function renderAiPresenterToAlphaWebm({
   const template = AVATAR_TEMPLATES.find((t) => t.id === presetId) || AVATAR_TEMPLATES[0]
   const browserBin = resolveHtmlCaptureBrowser()
   const { ffmpeg } = resolveBinaries()
-  const totalFrames = rmsEnvelope.length
+  const envelopeSeries = Array.isArray(rmsEnvelope)
+    ? rmsEnvelope
+    : Array.isArray(rmsEnvelope?.envelope)
+      ? rmsEnvelope.envelope
+      : []
+  const totalFrames = Math.max(1, envelopeSeries.length)
   const totalSec = Number((totalFrames / fps).toFixed(3))
 
   if (browserBin) {
@@ -414,7 +711,7 @@ async function renderAiPresenterToAlphaWebm({
     <text x="240" y="481" text-anchor="middle" fill="${template.primary}" font-family="Noto Sans SC, sans-serif" font-size="15" font-weight="800" letter-spacing="1.6">${template.badge}</text>
   </svg>
   <script>
-    const RMS = ${JSON.stringify(rmsEnvelope)};
+    const RMS = ${JSON.stringify(envelopeSeries)};
     window.__seekAvatar = (f) => {
       const idx = Math.max(0, Math.min(RMS.length - 1, Math.round(f)));
       const amp = RMS[idx] || 0.08;
@@ -642,7 +939,7 @@ async function compositeClonedHumanToAlphaWebm({
 
   let framing = ''
   if (focus && !isImage) {
-    const meta = await probeVideoStream(sourcePath, signal).catch(() => null)
+    const meta = await probeVideoStream(sourcePath, { signal, verifyAlpha: false }).catch(() => null)
     framing = computeFaceFraming({ srcW: meta?.width, srcH: meta?.height, width, height, focus })
   }
   const baseFilter = isImage
@@ -984,6 +1281,7 @@ export async function executeGenerateAvatar(options = {}) {
 
   // Step 3: Encode verified yuva420p transparent WebM
   const targetFps = Number(scriptObj?.fps || fps || 30)
+  let rmsMeta = null
   if (usedRemoteFile) {
     onProgress?.({ stage: 'avatar-alpha', progress: 72, message: '3/4 正在将口型输出转码为透明通道 yuva420p WebM...' })
     await compositeClonedHumanToAlphaWebm({
@@ -1017,10 +1315,12 @@ export async function executeGenerateAvatar(options = {}) {
     if (!lipSyncedPath) providerUsed = 'local-cloned-human-compositor'
   } else {
     onProgress?.({ stage: 'avatar-alpha', progress: 55, message: '3/4 正在渲染 AI 数字人（口型波形锁定 + yuva420p 透明通道）...' })
-    const rmsEnv = await extractAudioRmsEnvelope(drivingWav, targetFps, durationSec, signal)
+    rmsMeta = await extractAudioRmsEnvelope(drivingWav, targetFps, durationSec, signal, {
+      strict: lipSyncMode === 'on' || Boolean(options.strictAudioRms),
+    })
     const aiRes = await renderAiPresenterToAlphaWebm({
       presetId,
-      rmsEnvelope: rmsEnv,
+      rmsEnvelope: rmsMeta.envelope,
       fps: targetFps,
       width,
       height,
@@ -1032,17 +1332,25 @@ export async function executeGenerateAvatar(options = {}) {
   }
 
   onProgress?.({ stage: 'avatar-verify', progress: 95, message: '4/4 正在核验透明通道规格并写入 script.json...' })
-  const streamMeta = await probeVideoStream(outAbs, signal)
+  const streamMeta = await probeVideoStream(outAbs, { signal, verifyAlpha: true })
+  const alphaStatus = streamMeta.alphaStatus || ALPHA_STATUS.NO_ALPHA
+  const alphaDegraded = alphaStatus !== ALPHA_STATUS.VALID_ALPHA
+  const alphaWarning = alphaDegraded
+    ? `透明通道抽样校验异常 (${alphaStatus})${streamMeta.alphaInspection?.probeError ? `：${streamMeta.alphaInspection.probeError}` : ''}`
+    : ''
 
   const isNeuralLipSync = Boolean(usedRemoteFile) || Boolean(lipSyncedPath)
   const engineLabel = lipInfo.engine && lipInfo.engine.startsWith('cloud-') ? `云端 ${lipInfo.engine.slice(6)}` : lipInfo.engine === 'musetalk' ? '本地 MuseTalk 1.5' : lipInfo.engine
-  const visualNotice = usedRemoteFile
+  const baseVisualNotice = usedRemoteFile
     ? `已通过外部数字人接口 (${providerUsed}) 生成真人口型同步叠层`
     : lipSyncedPath
       ? `已通过 ${engineLabel} 生成真人口型同步叠层（${durationSec.toFixed(1)}s 口播，耗时 ${lipInfo.wallSec}s${lipInfo.alignedToTimeline ? '，已对齐成片时间线' : ''}）`
       : avatarMode === 'cloned-human'
         ? `未生成口型同步（${lipInfo.fallbackReason || '未配置唇形引擎'}），已回退为克隆真人画中画叠层 + 克隆声音`
-        : '已通过本地 AI 声波驱动虚拟播报人像生成透明通道叠层'
+        : rmsMeta?.degraded
+          ? `音频 RMS 解析失败（${rmsMeta.degradedReason}），已降级为合成正弦波驱动 AI 虚拟人像叠层`
+          : '已通过本地 AI 声波驱动虚拟播报人像生成透明通道叠层'
+  const visualNotice = alphaWarning ? `${baseVisualNotice}；⚠ ${alphaWarning}` : baseVisualNotice
 
   const clipMeta = {
     path: outRel,
@@ -1053,8 +1361,18 @@ export async function executeGenerateAvatar(options = {}) {
     durationSec: streamMeta.durationSec || durationSec,
     width: streamMeta.width || width,
     height: streamMeta.height || height,
-    pixFmt: streamMeta.pixFmt || 'yuva420p',
+    pixFmt: streamMeta.pixFmt || '',
     hasAlpha: streamMeta.hasAlpha,
+    alphaStatus,
+    alphaInspection: streamMeta.alphaInspection || null,
+    alphaDegraded,
+    ...(rmsMeta
+      ? {
+          drivingSource: rmsMeta.drivingSource,
+          degraded: rmsMeta.degraded,
+          degradedReason: rmsMeta.degradedReason,
+        }
+      : {}),
     isNeuralLipSync,
     visualNotice,
     providerUsed,
@@ -1086,6 +1404,11 @@ export async function executeGenerateAvatar(options = {}) {
     avatarLayout: layout,
     isNeuralLipSync,
     lipSync: clipMeta.lipSync || null,
+    drivingSource: rmsMeta?.drivingSource || (isNeuralLipSync ? 'neural_lipsync' : 'compositor'),
+    degraded: Boolean(rmsMeta?.degraded || alphaDegraded),
+    degradedReason: [rmsMeta?.degradedReason, alphaWarning].filter(Boolean).join('；'),
+    alphaStatus,
+    alphaInspection: streamMeta.alphaInspection || null,
     visualNotice,
     streamMeta,
   }

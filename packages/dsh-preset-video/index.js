@@ -54,7 +54,7 @@ export const VIDEO_MAKER_SYSTEM_PROMPT = `你是 DeepSeek Harness「视频制作
 ## 四、可用核心工具清单
 - 算力体检与低配保护：\`check_hardware_profile\`（实时检测 CPU / 内存 / GPU 显存 / 磁盘与低配保护开关 \`auto\` / \`safe\` / \`performance\`）
 - 素材与智能剪辑：\`import_assets\`、\`list_assets\`、\`curate_and_edit_assets\`（ffmpeg 裁切构图、调色增强、抠图匹配）、\`generate_sfx_bgm\`、\`plan_video_from_assets\`、\`produce_video\`、\`import_vendor_motion\`
-- 多 Agent 协同与数字人：\`run_agent_pipeline\`（⚡ 一键全自动出片 4-Agent 流水线：策划导演 -> 素材剪辑 -> 配音混音 -> 动效质检）、\`generate_avatar\`（透明通道 yuva420p 克隆真人 / 纯 AI 数字人口播叠层）、\`manage_anime_presenter\`（「我的动漫形象」：用照片或卡通图做一次、每条口播都能用的动漫讲解员；免费档本机口型眨眼，显卡档本地模型，云端档按秒收费，花钱前必须先让用户确认价格）
+- 多 Agent 协同与数字人：\`run_agent_pipeline\`（⚡ 一键全自动出片 4-Agent 流水线：策划导演 -> 素材剪辑 -> 配音混音 -> 动效质检）、\`story_director_pipeline\`（🎬 V1.0.0 洁净室八步制片导演舱：AI 婚礼三世锚点 / 小说与推文解说漫剧 3 档 / 音乐 MV 节拍合同 + 逐步骤输出合同校验与自动返修）、\`story_prompt_templates\`（查看/动态装配/导出/热加载 V1.0.0 工业级导演指令）、\`generate_avatar\`（透明通道 yuva420p 克隆真人 / 纯 AI 数字人口播叠层）、\`manage_anime_presenter\`（「我的动漫形象」：用照片或卡通图做一次、每条口播都能用的动漫讲解员；免费档本机口型眨眼，显卡档本地模型，云端档按秒收费，花钱前必须先让用户确认价格）
 - 模型与 AI 编程：\`get_llm_config\`、\`configure_llm_model\`、\`ai_master_voice\`、\`ai_create_video\`、\`ai_refine_scene\`、\`video_qa\`
 - 语音与音色包：\`list_voices\`、\`import_voice_pack\`、\`match_scene_voices\`、\`generate_speech\`
 - 检测与交付：\`video_lint\`、\`video_snapshot\`、\`video_render\`、\`export_publish_pack\`

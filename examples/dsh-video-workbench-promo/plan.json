@@ -1,98 +1,161 @@
 {
   "version": "promo-plan/1",
+  "audioProfile": {
+    "profileName": "朔风铁骑·汉旌雷鼓",
+    "sampleRateHz": 48000,
+    "beatCutIntensity": "high",
+    "cameraBeatIntensity": 0.95,
+    "targetLufs": -14.5,
+    "bgmDuckRatio": 2.6,
+    "duckingEnabled": false,
+    "voiceTrackEnabled": false,
+    "sfxMix": "保留原BGM起音与高潮结构 音效短促叠加 不以旁白触发压低配乐",
+    "sfxPalette": {
+      "opener": [
+        "hit",
+        "shimmer_swell"
+      ],
+      "drop": [
+        "sub_drop",
+        "crash_cym",
+        "hit"
+      ],
+      "action": [
+        "whoosh",
+        "slash",
+        "swoosh"
+      ],
+      "data": [
+        "counter",
+        "tick",
+        "stamp"
+      ],
+      "neutral": [
+        "whoosh",
+        "pop_soft"
+      ],
+      "internal": [
+        "sparkle",
+        "bell_warm"
+      ],
+      "preCut": [
+        "riser",
+        "suck"
+      ]
+    }
+  },
   "mode": "narrative-mv",
+  "genre": "history-theater",
+  "genreLabel": "历史剪影高燃卡点动画",
+  "pacingMode": "dynamic",
   "beatSync": true,
-  "title": "DSH Video Workbench：双引擎全链路，开源即开拍",
-  "style": "tech",
-  "targetPlatform": "universal",
-  "bpm": 126,
+  "title": "DSH Video Workbench｜一行代码，万帧成片",
+  "style": "cinematic",
+  "targetPlatform": "douyin",
+  "bpm": 118,
   "shots": [
     {
       "id": "scene-01",
-      "title": "别再把时间耗在拼工具",
-      "narration": "从脚本到成片，别再来回拼凑工具了！",
+      "title": "开卷",
+      "narration": "把一卷代码放上银幕",
       "subChunks": [
-        "从脚本到成片",
-        "别再来回拼凑工具"
+        "把一卷代码放上银幕"
       ],
       "accentWords": [
-        "脚本到成片",
-        "开源工作台"
+        "代码",
+        "银幕"
       ],
-      "visualBlueprint": "由 AI 主程编写高燃全矢量 SVG 动效！竖屏中央散落脚本、配音、渲染、发布节点，首个重拍磁吸聚合成 DSH Video Workbench 铭牌；青蓝粒子贯穿全链路，底部副标明确面向 DeepSeek Harness。所有关键文字置于抖音防遮挡安全区。",
-      "motionNotes": "由 AI 主程编写高燃全矢量 SVG 动效！竖屏中央散落脚本、配音、渲染、发布节点，首个重拍磁吸聚合成 DSH Video Workbench 铭牌；青蓝粒子贯穿全链路，底部副标明确面向 DeepSeek Harness。所有关键文字置于抖音防遮挡安全区。",
-      "emotion": "激昂",
-      "recipe": "impact",
-      "layout": "card-fan-opener",
-      "kenBurns": "zoom-in",
-      "fromScale": 1.15,
+      "threePreset": "orbital-core",
+      "stageSpec": {
+        "archetype": "hero-stand",
+        "motion": "抖腕展卷，马鬃差速掠过",
+        "sfx": "卷轴弹响接低鼓",
+        "mood": "dawn-amber",
+        "setting": "palace-stairs",
+        "bannerChar": "汉",
+        "headwear": "emperor",
+        "weapon": "spear",
+        "threePreset": "orbital-core"
+      },
+      "beatCount": 4,
+      "visualBlueprint": "执简人迎着赭日抖开长卷，卷上代码投成奔马；镜头穿过马鬃，日轮下露出工作台全名。",
+      "motionNotes": "执简人迎着赭日抖开长卷，卷上代码投成奔马；镜头穿过马鬃，日轮下露出工作台全名。",
+      "emotion": "悬念低沉",
+      "voiceEmotion": "悬念低沉",
+      "role": "storyteller",
+      "speechRate": 1.05,
+      "recipe": "pull_out",
+      "layout": "freeform-stage",
+      "kenBurns": "zoom-out",
+      "fromScale": 1.24,
       "toScale": 1,
       "transition": "cut",
       "highlights": [
-        "面向 DeepSeek Harness",
-        "AI 双引擎全链路"
+        "DeepSeek Harness"
       ],
-      "cams": [
-        {
-          "t": 0,
-          "fx": 0.5,
-          "fy": 0.5,
-          "z": 1
-        },
-        {
-          "t": 0.6,
-          "fx": 0.5,
-          "fy": 0.5,
-          "z": 1.12
-        }
-      ],
+      "windowTheme": "auto",
       "windowTitle": "DSH Video Workbench",
-      "durationSec": 2.38,
+      "durationSec": 2.034,
       "assetRefs": [],
       "_mediaDimMap": {}
     },
     {
       "id": "scene-02",
-      "title": "四位智能体，全流程协同",
-      "narration": "四位智能体接力，策划混音到质检出片！",
+      "title": "接令",
+      "narration": "4名智能体接力出片",
       "subChunks": [
-        "四位智能体接力",
-        "策划混音到质检出片"
+        "4名智能体接力出片"
       ],
       "accentWords": [
-        "四位智能体",
-        "接力出片"
+        "4名智能体",
+        "接力"
       ],
-      "visualBlueprint": "AppWindow 完整展示作战大屏截图，等比适配、四边始终可见，不裁切真实界面。截图外围依次亮起策划导演→素材剪辑→配音混音→动效质检导出标签；独立放大框聚焦实时声轨，不遮住主窗口，末拍弹出1080P一键出片。",
-      "motionNotes": "AppWindow 完整展示作战大屏截图，等比适配、四边始终可见，不裁切真实界面。截图外围依次亮起策划导演→素材剪辑→配音混音→动效质检导出标签；独立放大框聚焦实时声轨，不遮住主窗口，末拍弹出1080P一键出片。",
-      "emotion": "平静",
-      "recipe": "hold",
+      "threePreset": "cyber-terrain",
+      "stageSpec": {
+        "archetype": "strategic-map",
+        "motion": "金线随交接逐段点亮",
+        "sfx": "逐拍木梆",
+        "threePreset": "cyber-terrain"
+      },
+      "beatCount": 4,
+      "visualBlueprint": "整张作战大屏居中不动，顶栏亮起细金框；窗外4名传令人接续递简，最后一人举简待发。",
+      "motionNotes": "整张作战大屏居中不动，顶栏亮起细金框；窗外4名传令人接续递简，最后一人举简待发。",
+      "emotion": "激昂有力",
+      "voiceEmotion": "激昂有力",
+      "role": "storyteller",
+      "speechRate": 1.09,
+      "recipe": "pull_out",
       "layout": "app-focus-shot",
-      "kenBurns": "hold",
-      "fromScale": 1,
-      "toScale": 1.02,
-      "transition": "slash-wipe",
+      "kenBurns": "zoom-out",
+      "fromScale": 1.24,
+      "toScale": 1,
+      "transition": "iris-circle",
       "highlights": [
-        "4-Agent 自动协同",
-        "实时声轨",
-        "1080P 一键出片"
+        "策划导演 → 素材剪辑 → 配音混音 → 动效质检导出"
       ],
       "cams": [
         {
           "t": 0,
           "fx": 0.5,
           "fy": 0.5,
-          "z": 1
+          "z": 1.03
         },
         {
-          "t": 0.75,
+          "t": 0.35,
+          "fx": 0.48,
+          "fy": 0.46,
+          "z": 1.24
+        },
+        {
+          "t": 0.86,
           "fx": 0.5,
           "fy": 0.5,
-          "z": 1
+          "z": 1.06
         }
       ],
+      "windowTheme": "light",
       "windowTitle": "AI 作战大屏",
-      "durationSec": 2.857,
+      "durationSec": 2.034,
       "assetRefs": [
         "assets/images/image-ui-01-warroom-052c.png"
       ],
@@ -100,90 +163,86 @@
     },
     {
       "id": "scene-03",
-      "title": "二十三个工具组成制作网络",
-      "narration": "二十三个工具，把视频制作串成完整链路！",
+      "title": "点兵",
+      "narration": "23个插件听令入阵",
       "subChunks": [
-        "二十三个工具",
-        "串起视频制作完整链路"
+        "23个插件听令入阵"
       ],
       "accentWords": [
-        "23 个 Cordis 工具",
-        "Preset"
+        "23个插件"
       ],
-      "visualBlueprint": "由 AI 主程编写高燃全矢量 SVG 动效！DeepSeek Harness 核心节点向外点亮23个可计数工具节点，按策划、素材、声音、渲染、质检分组连线；视频制作模式 Preset 卡片插入核心，数据光束沿全链路奔流，避免伪造软件界面。",
-      "motionNotes": "由 AI 主程编写高燃全矢量 SVG 动效！DeepSeek Harness 核心节点向外点亮23个可计数工具节点，按策划、素材、声音、渲染、质检分组连线；视频制作模式 Preset 卡片插入核心，数据光束沿全链路奔流，避免伪造软件界面。",
-      "emotion": "平静",
-      "recipe": "pull_out",
-      "layout": "radial-climax",
-      "kenBurns": "zoom-out",
-      "fromScale": 1.24,
-      "toScale": 1,
-      "transition": "block-wipe",
+      "threePreset": "particle-vortex",
+      "stageSpec": {
+        "archetype": "hero-numeral",
+        "motion": "旗阵按5、5、5、5、3成组展开",
+        "sfx": "旗绳绷紧",
+        "mood": "indigo-night",
+        "setting": "palace-stairs",
+        "bannerChar": "汉",
+        "headwear": "emperor",
+        "weapon": "spear",
+        "threePreset": "particle-vortex"
+      },
+      "beatCount": 4,
+      "visualBlueprint": "旗手抽出刻有 Preset 的铜节，23面小旗沿卷轴依次立起；俯视时旗影恰好连成一条制作路线。",
+      "motionNotes": "旗手抽出刻有 Preset 的铜节，23面小旗沿卷轴依次立起；俯视时旗影恰好连成一条制作路线。",
+      "emotion": "重点强调",
+      "voiceEmotion": "重点强调",
+      "role": "storyteller",
+      "speechRate": 1.1,
+      "recipe": "pan_down",
+      "layout": "freeform-stage",
+      "kenBurns": "pan-down",
+      "fromScale": 1.12,
+      "toScale": 1.15,
+      "transition": "zoom-punch",
       "highlights": [
         "23 个 Cordis 工具插件",
         "视频制作模式 Preset"
       ],
-      "cams": [
-        {
-          "t": 0,
-          "fx": 0.5,
-          "fy": 0.5,
-          "z": 1.14
-        },
-        {
-          "t": 0.8,
-          "fx": 0.5,
-          "fy": 0.5,
-          "z": 1
-        }
-      ],
-      "windowTitle": "Cordis 工具拓扑",
-      "durationSec": 2.38,
+      "windowTheme": "auto",
+      "windowTitle": "Cordis",
+      "durationSec": 2.034,
       "assetRefs": [],
       "_mediaDimMap": {}
     },
     {
       "id": "scene-04",
-      "title": "四大协议，一次接入",
-      "narration": "四大模型协议接入，客户端配置一键同步！",
+      "title": "通关",
+      "narration": "4种协议都能接入",
       "subChunks": [
-        "四大模型协议接入",
-        "客户端配置一键同步"
+        "4种协议都能接入"
       ],
       "accentWords": [
-        "四大协议",
-        "一键同步"
+        "4种协议"
       ],
-      "visualBlueprint": "AppWindow 等比完整展示模型接入中心截图，主窗口始终完整。外围四张小型协议卡逐拍点亮 OpenAI Chat、OpenAI Responses、Anthropic Messages、Gemini Native；独立局部放大框提示同步 DSH 客户端配置，禁止以重绘界面替代截图。",
-      "motionNotes": "AppWindow 等比完整展示模型接入中心截图，主窗口始终完整。外围四张小型协议卡逐拍点亮 OpenAI Chat、OpenAI Responses、Anthropic Messages、Gemini Native；独立局部放大框提示同步 DSH 客户端配置，禁止以重绘界面替代截图。",
-      "emotion": "平静",
-      "recipe": "hold",
+      "threePreset": "floating-monoliths",
+      "stageSpec": {
+        "archetype": "duel-confront",
+        "motion": "两侧关门退至原图之外",
+        "sfx": "铜节咬合",
+        "threePreset": "floating-monoliths"
+      },
+      "beatCount": 4,
+      "visualBlueprint": "使者将铜节嵌入外窗上沿，完整接入弹窗显现；金框停在同步配置页签，4种协议并列可见。",
+      "motionNotes": "使者将铜节嵌入外窗上沿，完整接入弹窗显现；金框停在同步配置页签，4种协议并列可见。",
+      "emotion": "重点强调",
+      "voiceEmotion": "重点强调",
+      "role": "storyteller",
+      "speechRate": 1.07,
+      "recipe": "pan_across",
       "layout": "app-focus-shot",
-      "kenBurns": "hold",
-      "fromScale": 1,
-      "toScale": 1.02,
-      "transition": "glitch-cut",
+      "kenBurns": "pan-right",
+      "fromScale": 1.1,
+      "toScale": 1.12,
+      "transition": "slash-wipe",
       "highlights": [
-        "OpenAI Chat / Responses",
-        "Anthropic Messages",
-        "Gemini Native"
+        "OpenAI Chat · OpenAI Responses",
+        "Anthropic Messages · Gemini Generate"
       ],
-      "cams": [
-        {
-          "t": 0,
-          "fx": 0.5,
-          "fy": 0.5,
-          "z": 1
-        },
-        {
-          "t": 0.7,
-          "fx": 0.5,
-          "fy": 0.5,
-          "z": 1
-        }
-      ],
+      "windowTheme": "light",
       "windowTitle": "AI 大模型接入中心",
-      "durationSec": 2.857,
+      "durationSec": 2.034,
       "assetRefs": [
         "assets/images/image-ui-02-llm-modal-208a.png"
       ],
@@ -191,826 +250,941 @@
     },
     {
       "id": "scene-05",
-      "title": "生成之后，还要编译修错",
-      "narration": "代码先过严格编译，最多三轮自动修错！",
+      "title": "收材",
+      "narration": "整库素材随卷入场",
       "subChunks": [
-        "先过严格编译",
-        "最多三轮自动修错"
+        "整库素材随卷入场"
       ],
       "accentWords": [
-        "tsc --noEmit",
-        "最多三轮"
+        "整库素材"
       ],
-      "visualBlueprint": "由 AI 主程编写高燃全矢量 SVG 动效！真实命令文字 tsc --noEmit 占据中央，示意诊断流依次经过编译、沙箱、修复回路，最多三枚轮次指示灯顺序亮起；标注编译修复机制示意，不捏造实际成功日志或通过率。",
-      "motionNotes": "由 AI 主程编写高燃全矢量 SVG 动效！真实命令文字 tsc --noEmit 占据中央，示意诊断流依次经过编译、沙箱、修复回路，最多三枚轮次指示灯顺序亮起；标注编译修复机制示意，不捏造实际成功日志或通过率。",
-      "emotion": "平静",
-      "recipe": "push_in",
-      "layout": "workflow-steps",
+      "threePreset": "chrono-helix",
+      "stageSpec": {
+        "archetype": "cavalry-rush",
+        "motion": "轮辐转动，车帘滞后一拍",
+        "sfx": "木轮过槛",
+        "threePreset": "chrono-helix"
+      },
+      "beatCount": 4,
+      "visualBlueprint": "驿车载着画卷驶过窗底，完整素材页留在画心；车轮停下，细框圈住批量导入而不模拟导入结果。",
+      "motionNotes": "驿车载着画卷驶过窗底，完整素材页留在画心；车轮停下，细框圈住批量导入而不模拟导入结果。",
+      "emotion": "欢快热情",
+      "voiceEmotion": "欢快热情",
+      "role": "storyteller",
+      "speechRate": 1.08,
+      "recipe": "face_focus",
+      "layout": "app-focus-shot",
       "kenBurns": "zoom-in",
-      "fromScale": 1,
-      "toScale": 1.22,
-      "transition": "cut",
+      "fromScale": 1.08,
+      "toScale": 1.25,
+      "transition": "iris-circle",
       "highlights": [
-        "tsc --noEmit",
-        "编译与沙箱检查",
-        "最多 3 轮自动修复"
+        "整文件夹批量导入",
+        "提词自拍 · .motion 模板"
       ],
-      "cams": [
-        {
-          "t": 0,
-          "fx": 0.5,
-          "fy": 0.5,
-          "z": 1
-        },
-        {
-          "t": 0.8,
-          "fx": 0.5,
-          "fy": 0.48,
-          "z": 1.1
-        }
-      ],
-      "windowTitle": "编译与沙箱自动修复",
-      "durationSec": 2.38,
-      "assetRefs": [],
-      "_mediaDimMap": {}
-    },
-    {
-      "id": "scene-06",
-      "title": "素材、提词、自拍一次就位",
-      "narration": "素材批量入库，提词自拍也在同一工作台！",
-      "subChunks": [
-        "素材批量入库",
-        "提词自拍同台完成"
-      ],
-      "accentWords": [
-        "批量入库",
-        "提词自拍"
-      ],
-      "visualBlueprint": "完整展示素材库截图，AppWindow 全程保持截图全部边界；外围步骤带依次标注本地目录扫描、百兆视频直传、提词自拍、隔离式 .motion 模板导入。以两个独立放大框轮流指向素材区与录播区，补充可调速、防镜像标签，不覆盖主界面。",
-      "motionNotes": "完整展示素材库截图，AppWindow 全程保持截图全部边界；外围步骤带依次标注本地目录扫描、百兆视频直传、提词自拍、隔离式 .motion 模板导入。以两个独立放大框轮流指向素材区与录播区，补充可调速、防镜像标签，不覆盖主界面。",
-      "emotion": "平静",
-      "recipe": "hold",
-      "layout": "workflow-steps",
-      "kenBurns": "hold",
-      "fromScale": 1,
-      "toScale": 1.02,
-      "transition": "light-wipe",
-      "highlights": [
-        "本地批量扫描 / 百兆直传",
-        "可调速防镜像提词录播",
-        "隔离式 .motion 导入"
-      ],
-      "cams": [
-        {
-          "t": 0,
-          "fx": 0.5,
-          "fy": 0.5,
-          "z": 1
-        },
-        {
-          "t": 0.8,
-          "fx": 0.5,
-          "fy": 0.5,
-          "z": 1
-        }
-      ],
-      "windowTitle": "统一素材库与提词自拍棚",
-      "durationSec": 2.857,
+      "windowTheme": "light",
+      "windowTitle": "素材与提词",
+      "durationSec": 2.034,
       "assetRefs": [
         "assets/images/image-ui-03-studio-assets-7b34.png"
       ],
       "_mediaDimMap": {}
     },
     {
-      "id": "scene-07",
-      "title": "双引擎，不是双份录像",
-      "narration": "双引擎真正逐帧渲染，动画不靠录屏！",
+      "id": "scene-06",
+      "title": "起稿",
+      "narration": "AI逐镜写下动效",
       "subChunks": [
-        "双引擎真正逐帧渲染",
-        "动画不靠录屏"
+        "AI逐镜写下动效"
       ],
       "accentWords": [
-        "双引擎",
-        "逐帧渲染"
+        "逐镜",
+        "动效"
       ],
-      "visualBlueprint": "由 AI 主程编写高燃全矢量 SVG 动效！左右双引擎剖面对照：Remotion 4.x React TSX 与 HTML5 / GSAP / Canvas；中央帧号栅格同步前进，同一矢量图形在两侧按帧更新，底部汇入统一视频输出，不展示未经提供的性能对比。",
-      "motionNotes": "由 AI 主程编写高燃全矢量 SVG 动效！左右双引擎剖面对照：Remotion 4.x React TSX 与 HTML5 / GSAP / Canvas；中央帧号栅格同步前进，同一矢量图形在两侧按帧更新，底部汇入统一视频输出，不展示未经提供的性能对比。",
-      "emotion": "平静",
+      "threePreset": "matrix-cubes",
+      "stageSpec": {
+        "archetype": "bamboo-slips",
+        "motion": "笔锋、路径、马首共享同一描边进度",
+        "sfx": "笔尖刮竹",
+        "mood": "bronze-hall",
+        "setting": "palace-stairs",
+        "bannerChar": "汉",
+        "headwear": "emperor",
+        "weapon": "spear",
+        "threePreset": "matrix-cubes"
+      },
+      "beatCount": 4,
+      "visualBlueprint": "书吏分批递出竹简，笔尖写下一段 SVG 路径；同一条金线从代码末端游出，勾成下一帧的马首。",
+      "motionNotes": "书吏分批递出竹简，笔尖写下一段 SVG 路径；同一条金线从代码末端游出，勾成下一帧的马首。",
+      "emotion": "激昂有力",
+      "voiceEmotion": "激昂有力",
+      "role": "storyteller",
+      "speechRate": 1.09,
       "recipe": "impact",
-      "layout": "compare-dual",
+      "layout": "freeform-stage",
       "kenBurns": "zoom-in",
       "fromScale": 1.15,
       "toScale": 1,
       "transition": "slash-wipe",
       "highlights": [
-        "Remotion 4.x / React TSX",
-        "HTML5 / GSAP / Canvas",
-        "非录屏逐帧输出"
+        "分批生成 React TSX",
+        "逐镜手写 SVG"
       ],
-      "cams": [
-        {
-          "t": 0,
-          "fx": 0.5,
-          "fy": 0.5,
-          "z": 1
-        },
-        {
-          "t": 0.65,
-          "fx": 0.5,
-          "fy": 0.5,
-          "z": 1.08
-        }
+      "windowTheme": "auto",
+      "windowTitle": "Remotion 4.x",
+      "durationSec": 2.034,
+      "assetRefs": [],
+      "_mediaDimMap": {}
+    },
+    {
+      "id": "scene-07",
+      "title": "校简",
+      "narration": "编译报错最多修3轮",
+      "subChunks": [
+        "编译报错最多修3轮"
       ],
-      "windowTitle": "双引擎逐帧渲染",
-      "durationSec": 2.38,
+      "accentWords": [
+        "最多",
+        "3轮"
+      ],
+      "threePreset": "orbital-core",
+      "stageSpec": {
+        "archetype": "strategic-map",
+        "motion": "错简回流，通过即离开循环",
+        "sfx": "朱笔点简接印响",
+        "mood": "void-gold",
+        "setting": "palace-stairs",
+        "bannerChar": "汉",
+        "headwear": "emperor",
+        "weapon": "spear",
+        "threePreset": "orbital-core"
+      },
+      "beatCount": 4,
+      "visualBlueprint": "校简人用朱笔圈出错行，竹简沿金线送回书案；回路外刻着3道刻度，通过校验的竹简径直出关。",
+      "motionNotes": "校简人用朱笔圈出错行，竹简沿金线送回书案；回路外刻着3道刻度，通过校验的竹简径直出关。",
+      "emotion": "重点强调",
+      "voiceEmotion": "重点强调",
+      "role": "storyteller",
+      "speechRate": 1.07,
+      "recipe": "push_in",
+      "layout": "freeform-stage",
+      "kenBurns": "zoom-in",
+      "fromScale": 1,
+      "toScale": 1.22,
+      "transition": "glitch-cut",
+      "highlights": [
+        "tsc --noEmit",
+        "最多 3 轮自动修复"
+      ],
+      "windowTheme": "auto",
+      "windowTitle": "编译与沙箱修复",
+      "durationSec": 2.034,
       "assetRefs": [],
       "_mediaDimMap": {}
     },
     {
       "id": "scene-08",
-      "title": "逐镜手写，不是套壳模板",
-      "narration": "模型分批逐镜写代码，让动效跟着内容走！",
+      "title": "双辙",
+      "narration": "双引擎各自逐帧成像",
       "subChunks": [
-        "模型分批逐镜写代码",
-        "让动效跟着内容走"
+        "双引擎各自逐帧成像"
       ],
       "accentWords": [
-        "分批生成",
-        "逐镜手写"
+        "双引擎",
+        "逐帧"
       ],
-      "visualBlueprint": "由 AI 主程编写高燃全矢量 SVG 动效！批次队列逐张派发 scene TSX 卡片，React TSX 代码行转化成 SVG 曲线、UI 卡片与粒子动画；三段小预览依次亮起，明确标注大模型按批次逐镜手写 SVG/UI 动画，代码仅为机制示意。",
-      "motionNotes": "由 AI 主程编写高燃全矢量 SVG 动效！批次队列逐张派发 scene TSX 卡片，React TSX 代码行转化成 SVG 曲线、UI 卡片与粒子动画；三段小预览依次亮起，明确标注大模型按批次逐镜手写 SVG/UI 动画，代码仅为机制示意。",
-      "emotion": "平静",
-      "recipe": "pan_across",
-      "layout": "workflow-steps",
-      "kenBurns": "pan-right",
-      "fromScale": 1.1,
-      "toScale": 1.12,
-      "transition": "glitch-cut",
+      "threePreset": "cyber-terrain",
+      "stageSpec": {
+        "archetype": "cavalry-rush",
+        "motion": "双轨同速，帧格逐个显影",
+        "sfx": "双蹄交错；技术标签跨后两镜常驻",
+        "mood": "crimson-war",
+        "setting": "palace-stairs",
+        "bannerChar": "汉",
+        "headwear": "emperor",
+        "weapon": "spear",
+        "threePreset": "cyber-terrain"
+      },
+      "beatCount": 4,
+      "visualBlueprint": "俯看两辆马车并辔，一侧车辙印出组件帧，另一侧印出画布帧；镜头下沉，停在相同姿态的马蹄。",
+      "motionNotes": "俯看两辆马车并辔，一侧车辙印出组件帧，另一侧印出画布帧；镜头下沉，停在相同姿态的马蹄。",
+      "emotion": "激昂有力",
+      "voiceEmotion": "激昂有力",
+      "role": "storyteller",
+      "speechRate": 1.1,
+      "recipe": "pull_out",
+      "layout": "freeform-stage",
+      "kenBurns": "zoom-out",
+      "fromScale": 1.24,
+      "toScale": 1,
+      "transition": "zoom-punch",
       "highlights": [
-        "按批次调用大模型",
-        "逐镜手写 Remotion TSX",
-        "SVG / UI 动画"
+        "Remotion 4.x · React TSX",
+        "HTML5 · GSAP · Canvas"
       ],
       "cams": [
         {
           "t": 0,
-          "fx": 0.44,
+          "fx": 0.5,
           "fy": 0.5,
-          "z": 1
+          "z": 1.03
         },
         {
-          "t": 0.8,
-          "fx": 0.56,
+          "t": 0.35,
+          "fx": 0.48,
+          "fy": 0.46,
+          "z": 1.24
+        },
+        {
+          "t": 0.86,
+          "fx": 0.5,
           "fy": 0.5,
           "z": 1.06
         }
       ],
-      "windowTitle": "Remotion 分批生成链路",
-      "durationSec": 2.857,
+      "windowTheme": "auto",
+      "windowTitle": "双引擎逐帧渲染",
+      "durationSec": 2.034,
       "assetRefs": [],
       "_mediaDimMap": {}
     },
     {
       "id": "scene-09",
-      "title": "浏览器引擎，同样逐帧可控",
-      "narration": "浏览器逐帧抓取，分段缓存接住渲染链路！",
+      "title": "截帧",
+      "narration": "马蹄悬在这一帧",
       "subChunks": [
-        "浏览器逐帧抓取",
-        "分段缓存接住渲染链路"
+        "马蹄悬在这一帧"
       ],
       "accentWords": [
-        "CDP WebSocket",
-        "分段缓存"
+        "这一帧"
       ],
-      "visualBlueprint": "由 AI 主程编写高燃全矢量 SVG 动效！Chromium 容器内 HTML5、GSAP、Canvas 图层逐帧推进，CDP WebSocket 光束逐个送出帧卡，再装入分段缓存队列并合成输出；镜头沿数据路径快速平移，标注架构示意而非实测监控。",
-      "motionNotes": "由 AI 主程编写高燃全矢量 SVG 动效！Chromium 容器内 HTML5、GSAP、Canvas 图层逐帧推进，CDP WebSocket 光束逐个送出帧卡，再装入分段缓存队列并合成输出；镜头沿数据路径快速平移，标注架构示意而非实测监控。",
-      "emotion": "平静",
-      "recipe": "pan_across",
-      "layout": "narrative-diorama",
-      "kenBurns": "pan-right",
-      "fromScale": 1.1,
-      "toScale": 1.12,
-      "transition": "zoom-punch",
+      "threePreset": "particle-vortex",
+      "stageSpec": {
+        "archetype": "slash-climax",
+        "motion": "金框收拢并锁帧",
+        "sfx": "单声快门",
+        "mood": "crimson-war",
+        "setting": "palace-stairs",
+        "bannerChar": "汉",
+        "headwear": "emperor",
+        "weapon": "spear",
+        "threePreset": "particle-vortex"
+      },
+      "beatCount": 0.5,
+      "visualBlueprint": "沿用双轨上的同一匹马，骑手俯身，金色取景框在马蹄落地前骤然闭合，把悬空姿态印入帧格。",
+      "motionNotes": "沿用双轨上的同一匹马，骑手俯身，金色取景框在马蹄落地前骤然闭合，把悬空姿态印入帧格。",
+      "emotion": "重点强调",
+      "voiceEmotion": "重点强调",
+      "role": "storyteller",
+      "speechRate": 1.12,
+      "recipe": "pan_down",
+      "layout": "freeform-stage",
+      "kenBurns": "pan-down",
+      "fromScale": 1.12,
+      "toScale": 1.15,
+      "transition": "flash-cut",
       "highlights": [
-        "Chromium CDP WebSocket",
-        "逐帧抓取",
-        "分段缓存"
+        "CDP WebSocket 逐帧抓取"
       ],
-      "cams": [
-        {
-          "t": 0,
-          "fx": 0.42,
-          "fy": 0.5,
-          "z": 1
-        },
-        {
-          "t": 0.8,
-          "fx": 0.58,
-          "fy": 0.5,
-          "z": 1.05
-        }
-      ],
-      "windowTitle": "HTML5 CDP 渲染链路",
-      "durationSec": 2.38,
+      "windowTheme": "auto",
+      "windowTitle": "Chromium CDP",
+      "durationSec": 0.26,
       "assetRefs": [],
       "_mediaDimMap": {}
     },
     {
       "id": "scene-10",
-      "title": "配乐与风格，不止一个选项",
-      "narration": "三种配乐六套配色，配音卡点自由切换！",
+      "title": "落栈",
+      "narration": "帧格分段收入缓存",
       "subChunks": [
-        "三种配乐六套配色",
-        "配音卡点自由切换"
+        "帧格分段收入缓存"
       ],
       "accentWords": [
-        "三种配乐",
-        "六套配色"
+        "分段",
+        "缓存"
       ],
-      "visualBlueprint": "完整展示设置页截图，AppWindow 等比缩放且四边始终可见。窗口外按拍切换三组说明：AI代码48kHz作曲／上传音乐真实节拍解析／TTS氛围音景；下方三模式标签为标准配音、配音踩拍、纯音乐卡点MV，六枚色签展示电影配色选择。",
-      "motionNotes": "完整展示设置页截图，AppWindow 等比缩放且四边始终可见。窗口外按拍切换三组说明：AI代码48kHz作曲／上传音乐真实节拍解析／TTS氛围音景；下方三模式标签为标准配音、配音踩拍、纯音乐卡点MV，六枚色签展示电影配色选择。",
-      "emotion": "平静",
-      "recipe": "hold",
-      "layout": "app-focus-shot",
-      "kenBurns": "hold",
-      "fromScale": 1,
-      "toScale": 1.02,
-      "transition": "flash-cut",
+      "threePreset": "floating-monoliths",
+      "stageSpec": {
+        "archetype": "bamboo-slips",
+        "motion": "帧格入匣只走一个方向",
+        "sfx": "木匣短扣",
+        "mood": "bronze-hall",
+        "setting": "palace-stairs",
+        "bannerChar": "汉",
+        "headwear": "emperor",
+        "weapon": "spear",
+        "threePreset": "floating-monoliths"
+      },
+      "beatCount": 0.5,
+      "visualBlueprint": "同一只马蹄落下，骑手衣角仍向前飘；前镜留下的连续帧格整叠滑入卷匣，匣盖顺势扣合。",
+      "motionNotes": "同一只马蹄落下，骑手衣角仍向前飘；前镜留下的连续帧格整叠滑入卷匣，匣盖顺势扣合。",
+      "emotion": "重点强调",
+      "voiceEmotion": "重点强调",
+      "role": "storyteller",
+      "speechRate": 1.12,
+      "recipe": "pan_across",
+      "layout": "freeform-stage",
+      "kenBurns": "pan-right",
+      "fromScale": 1.1,
+      "toScale": 1.12,
+      "transition": "slash-wipe",
       "highlights": [
-        "3 种配乐引擎 / 6 套配色",
-        "AI 代码 48kHz 作曲",
-        "配音 / 踩拍 / 纯音乐 MV"
+        "分段缓存"
       ],
-      "cams": [
-        {
-          "t": 0,
-          "fx": 0.5,
-          "fy": 0.5,
-          "z": 1
-        },
-        {
-          "t": 0.8,
-          "fx": 0.5,
-          "fy": 0.5,
-          "z": 1
-        }
-      ],
-      "windowTitle": "配乐、视觉与制作模式",
-      "durationSec": 3.095,
-      "assetRefs": [
-        "assets/images/image-ui-04-studio-settings-b1ef.png"
-      ],
+      "windowTheme": "auto",
+      "windowTitle": "分段缓存",
+      "durationSec": 0.26,
+      "assetRefs": [],
       "_mediaDimMap": {}
     },
     {
       "id": "scene-11",
-      "title": "半拍闪切，鼓点就是剪辑线",
-      "narration": "实测鼓点定位高潮，半拍闪切精准踩点！",
+      "title": "定调",
+      "narration": "让代码写出配乐",
       "subChunks": [
-        "实测鼓点定位高潮",
-        "半拍闪切精准踩点"
+        "让代码写出配乐"
       ],
       "accentWords": [
-        "90—140 BPM",
-        "0.5 拍"
+        "代码",
+        "配乐"
       ],
-      "visualBlueprint": "由 AI 主程编写高燃全矢量 SVG 动效！FFmpeg 节拍分析机制示意波形标出90—140 BPM适配范围与drops高潮定位；本片126 BPM网格中每0.5拍触发一次装饰切片和粒子重击，镜头总时长保持完整；七枚转场叠层卡围绕节拍轴展开，不展示虚构测量数值。",
-      "motionNotes": "由 AI 主程编写高燃全矢量 SVG 动效！FFmpeg 节拍分析机制示意波形标出90—140 BPM适配范围与drops高潮定位；本片126 BPM网格中每0.5拍触发一次装饰切片和粒子重击，镜头总时长保持完整；七枚转场叠层卡围绕节拍轴展开，不展示虚构测量数值。",
-      "emotion": "平静",
-      "recipe": "impact",
-      "layout": "metric-dashboard",
-      "kenBurns": "zoom-in",
-      "fromScale": 1.15,
-      "toScale": 1,
-      "transition": "block-wipe",
-      "highlights": [
-        "90—140 BPM 鼓点分析",
-        "0.5 拍极速闪切",
-        "7 种矢量转场叠层"
-      ],
-      "cams": [
-        {
-          "t": 0,
-          "fx": 0.5,
-          "fy": 0.5,
-          "z": 1
-        },
-        {
-          "t": 0.65,
-          "fx": 0.5,
-          "fy": 0.48,
-          "z": 1.12
-        }
-      ],
-      "windowTitle": "鼓点与高潮同步",
-      "durationSec": 2.38,
-      "assetRefs": [],
-      "_mediaDimMap": {}
-    },
-    {
-      "id": "scene-12",
-      "title": "本地音色，直接开选",
-      "narration": "两百多种本地音色，常驻显存快速配音！",
-      "subChunks": [
-        "两百多种本地音色",
-        "常驻显存快速配音"
-      ],
-      "accentWords": [
-        "IndexTTS-2.5",
-        "204+ 音色"
-      ],
-      "visualBlueprint": "AppWindow 完整展示音色库截图，保持原始比例与全部边界；独立浮动放大框聚焦音色目录，外侧204+数字随重拍弹入。标注 IndexTTS-2.5、常驻显存、支持 GPT-SoVITS 切换，不虚构生成耗时或试听结果。",
-      "motionNotes": "AppWindow 完整展示音色库截图，保持原始比例与全部边界；独立浮动放大框聚焦音色目录，外侧204+数字随重拍弹入。标注 IndexTTS-2.5、常驻显存、支持 GPT-SoVITS 切换，不虚构生成耗时或试听结果。",
-      "emotion": "平静",
-      "recipe": "hold",
+      "threePreset": "chrono-helix",
+      "stageSpec": {
+        "archetype": "hero-stand",
+        "motion": "鼓皮振幅牵动窗外声波",
+        "sfx": "低鼓滚入主节奏",
+        "threePreset": "chrono-helix"
+      },
+      "beatCount": 4,
+      "visualBlueprint": "卷匣展开为完整设置页，窗外乐师抬槌；金线从作曲页签引到窗沿，化作随鼓面起伏的声波。",
+      "motionNotes": "卷匣展开为完整设置页，窗外乐师抬槌；金线从作曲页签引到窗沿，化作随鼓面起伏的声波。",
+      "emotion": "欢快热情",
+      "voiceEmotion": "欢快热情",
+      "role": "storyteller",
+      "speechRate": 1.07,
+      "recipe": "face_focus",
       "layout": "app-focus-shot",
-      "kenBurns": "hold",
-      "fromScale": 1,
-      "toScale": 1.02,
+      "kenBurns": "zoom-in",
+      "fromScale": 1.08,
+      "toScale": 1.25,
       "transition": "iris-circle",
       "highlights": [
-        "204+ 本地音色",
-        "常驻显存生成",
-        "支持 GPT-SoVITS 切换"
+        "48 kHz 代码作曲",
+        "上传音乐解析节拍 · TTS 氛围音景"
       ],
-      "cams": [
-        {
-          "t": 0,
-          "fx": 0.5,
-          "fy": 0.5,
-          "z": 1
-        },
-        {
-          "t": 0.8,
-          "fx": 0.5,
-          "fy": 0.5,
-          "z": 1
-        }
-      ],
-      "windowTitle": "IndexTTS-2.5 本地音色库",
-      "durationSec": 2.857,
-      "assetRefs": [
-        "assets/images/image-ui-06-voice-catalog-e920.png"
-      ],
-      "_mediaDimMap": {}
-    },
-    {
-      "id": "scene-13",
-      "title": "个人声音，三步进入制作",
-      "narration": "录制上传再试听，三步建立个人声音分身！",
-      "subChunks": [
-        "录制上传再试听",
-        "三步建立个人声音分身"
-      ],
-      "accentWords": [
-        "三步克隆",
-        "个人声音"
-      ],
-      "visualBlueprint": "沿用音色库实机截图并完整展示，主窗口不裁切；外围原生矢量步骤带按录制或上传→声音克隆→试听确认依次点亮，独立放大框指向克隆功能区域。底部清楚提示仅使用本人或已获授权声音，禁止伪造身份。",
-      "motionNotes": "沿用音色库实机截图并完整展示，主窗口不裁切；外围原生矢量步骤带按录制或上传→声音克隆→试听确认依次点亮，独立放大框指向克隆功能区域。底部清楚提示仅使用本人或已获授权声音，禁止伪造身份。",
-      "emotion": "平静",
-      "recipe": "hold",
-      "layout": "workflow-steps",
-      "kenBurns": "hold",
-      "fromScale": 1,
-      "toScale": 1.02,
-      "transition": "light-wipe",
-      "highlights": [
-        "录制或上传",
-        "克隆与试听",
-        "仅限本人或已授权声音"
-      ],
-      "cams": [
-        {
-          "t": 0,
-          "fx": 0.5,
-          "fy": 0.5,
-          "z": 1
-        },
-        {
-          "t": 0.75,
-          "fx": 0.5,
-          "fy": 0.5,
-          "z": 1
-        }
-      ],
-      "windowTitle": "三步声音克隆工坊",
-      "durationSec": 2.857,
-      "assetRefs": [
-        "assets/images/image-ui-06-voice-catalog-e920.png"
-      ],
-      "_mediaDimMap": {}
-    },
-    {
-      "id": "scene-14",
-      "title": "透明数字人，进入你的画面",
-      "narration": "透明通道数字人，让分身直接融入画面！",
-      "subChunks": [
-        "透明通道数字人",
-        "让分身直接融入画面"
-      ],
-      "accentWords": [
-        "Alpha 透明通道",
-        "WebM"
-      ],
-      "visualBlueprint": "完整展示设置页截图，AppWindow 全部边界持续可见；旁侧独立SVG棋盘格演示区用抽象人物轮廓说明Alpha透明叠加，明确标注透明合成原理示意，不伪造数字人实拍素材；放大框仅辅助指向透明WebM数字人设置。",
-      "motionNotes": "完整展示设置页截图，AppWindow 全部边界持续可见；旁侧独立SVG棋盘格演示区用抽象人物轮廓说明Alpha透明叠加，明确标注透明合成原理示意，不伪造数字人实拍素材；放大框仅辅助指向透明WebM数字人设置。",
-      "emotion": "平静",
-      "recipe": "hold",
-      "layout": "split-wipe-compare",
-      "kenBurns": "hold",
-      "fromScale": 1,
-      "toScale": 1.02,
-      "transition": "slash-wipe",
-      "highlights": [
-        "Alpha 透明通道",
-        "透明 WebM 数字人",
-        "人物叠加合成"
-      ],
-      "cams": [
-        {
-          "t": 0,
-          "fx": 0.5,
-          "fy": 0.5,
-          "z": 1
-        },
-        {
-          "t": 0.8,
-          "fx": 0.5,
-          "fy": 0.5,
-          "z": 1
-        }
-      ],
-      "windowTitle": "透明数字人与克隆分身",
-      "durationSec": 2.38,
+      "windowTheme": "light",
+      "windowTitle": "导演与配乐设置",
+      "durationSec": 2.034,
       "assetRefs": [
         "assets/images/image-ui-04-studio-settings-b1ef.png"
       ],
       "_mediaDimMap": {}
     },
     {
-      "id": "scene-15",
-      "title": "先测声音，再填画面帧数",
-      "narration": "逐句实测配音时长，再把帧数准确回填！",
+      "id": "scene-12",
+      "title": "留影",
+      "narration": "只留人影不留底色",
       "subChunks": [
-        "逐句实测配音时长",
-        "再把帧数准确回填"
+        "只留人影不留底色"
       ],
       "accentWords": [
-        "ffprobe 实测",
-        "帧数回填"
+        "人影",
+        "底色"
       ],
-      "visualBlueprint": "由 AI 主程编写高燃全矢量 SVG 动效！IndexTTS-2.5逐句音频片段进入ffprobe测时模块，结果沿箭头回填对应镜头帧格；音频尾沿与画面尾沿对齐锁定，以公式和对齐线解释同步机制，不编造绝对零误差实测报告。",
-      "motionNotes": "由 AI 主程编写高燃全矢量 SVG 动效！IndexTTS-2.5逐句音频片段进入ffprobe测时模块，结果沿箭头回填对应镜头帧格；音频尾沿与画面尾沿对齐锁定，以公式和对齐线解释同步机制，不编造绝对零误差实测报告。",
-      "emotion": "平静",
-      "recipe": "push_in",
-      "layout": "workflow-steps",
+      "threePreset": "matrix-cubes",
+      "stageSpec": {
+        "archetype": "hero-stand",
+        "motion": "前景人物连续跨越两层背景",
+        "sfx": "旗面掠风",
+        "mood": "ash-twilight",
+        "setting": "palace-stairs",
+        "bannerChar": "汉",
+        "headwear": "emperor",
+        "weapon": "spear",
+        "threePreset": "matrix-cubes"
+      },
+      "beatCount": 4,
+      "visualBlueprint": "执旗人从透明棋盘格迈入赭色城门，旗穗间的空隙透出流云；镜头跟住发梢，背景换过而轮廓不变。",
+      "motionNotes": "执旗人从透明棋盘格迈入赭色城门，旗穗间的空隙透出流云；镜头跟住发梢，背景换过而轮廓不变。",
+      "emotion": "重点强调",
+      "voiceEmotion": "重点强调",
+      "role": "storyteller",
+      "speechRate": 1.07,
+      "recipe": "impact",
+      "layout": "freeform-stage",
       "kenBurns": "zoom-in",
-      "fromScale": 1,
-      "toScale": 1.22,
-      "transition": "cut",
+      "fromScale": 1.15,
+      "toScale": 1,
+      "transition": "slash-wipe",
       "highlights": [
-        "逐句生成配音",
-        "ffprobe 实测时长",
-        "按时长回填帧数"
+        "Alpha 通道 · WebM"
       ],
-      "cams": [
-        {
-          "t": 0,
-          "fx": 0.5,
-          "fy": 0.5,
-          "z": 1
-        },
-        {
-          "t": 0.8,
-          "fx": 0.5,
-          "fy": 0.52,
-          "z": 1.1
-        }
-      ],
-      "windowTitle": "逐句时长与画面同步",
-      "durationSec": 2.38,
+      "windowTheme": "auto",
+      "windowTitle": "透明通道数字人",
+      "durationSec": 2.034,
       "assetRefs": [],
       "_mediaDimMap": {}
     },
     {
-      "id": "scene-16",
-      "title": "人声出现，音乐自动让位",
-      "narration": "人声一出音乐让位，重击音效照样有力！",
+      "id": "scene-13",
+      "title": "寻拍",
+      "narration": "先听鼓点再落镜",
       "subChunks": [
-        "人声一出音乐让位",
-        "重击音效照样有力"
+        "先听鼓点再落镜"
       ],
       "accentWords": [
-        "FFmpeg",
-        "sidechaincompress"
+        "鼓点",
+        "落镜"
       ],
-      "visualBlueprint": "由 AI 主程编写高燃全矢量 SVG 动效！上方人声波形进入侧链检测，下方BGM包络随人声自动下压、停顿后恢复；独立音效轨显示刀光与重击瞬态，青色信号线解释FFmpeg sidechaincompress，明确为混音原理示意，不放软件截图。",
-      "motionNotes": "由 AI 主程编写高燃全矢量 SVG 动效！上方人声波形进入侧链检测，下方BGM包络随人声自动下压、停顿后恢复；独立音效轨显示刀光与重击瞬态，青色信号线解释FFmpeg sidechaincompress，明确为混音原理示意，不放软件截图。",
-      "emotion": "激昂",
+      "threePreset": "orbital-core",
+      "stageSpec": {
+        "archetype": "strategic-map",
+        "motion": "按118 BPM匀速扫过拍线",
+        "sfx": "收去马蹄杂响，只留底鼓",
+        "mood": "crimson-war",
+        "setting": "palace-stairs",
+        "bannerChar": "汉",
+        "headwear": "emperor",
+        "weapon": "spear",
+        "threePreset": "orbital-core"
+      },
+      "beatCount": 4,
+      "visualBlueprint": "鼓师侧耳，上传乐曲的波形铺成行军道；金色拍线掠过波峰，马蹄在本曲第一个亮起的刻度落地。",
+      "motionNotes": "鼓师侧耳，上传乐曲的波形铺成行军道；金色拍线掠过波峰，马蹄在本曲第一个亮起的刻度落地。",
+      "emotion": "悬念低沉",
+      "voiceEmotion": "悬念低沉",
+      "role": "storyteller",
+      "speechRate": 1.06,
       "recipe": "push_in",
-      "layout": "metric-dashboard",
+      "layout": "freeform-stage",
       "kenBurns": "zoom-in",
       "fromScale": 1,
       "toScale": 1.22,
       "transition": "zoom-punch",
       "highlights": [
-        "sidechaincompress",
-        "BGM 自动让位人声",
-        "刀光与重击音效"
+        "90–140 BPM",
+        "本曲 118 BPM"
       ],
-      "cams": [
-        {
-          "t": 0,
-          "fx": 0.5,
-          "fy": 0.5,
-          "z": 1
-        },
-        {
-          "t": 0.75,
-          "fx": 0.5,
-          "fy": 0.5,
-          "z": 1.08
-        }
-      ],
-      "windowTitle": "FFmpeg 侧链闪避混音",
-      "durationSec": 2.857,
+      "windowTheme": "auto",
+      "windowTitle": "音乐节拍解析",
+      "durationSec": 2.034,
       "assetRefs": [],
       "_mediaDimMap": {}
     },
     {
-      "id": "scene-17",
-      "title": "不满意哪一幕，就改哪一幕",
-      "narration": "哪幕不满意直接说，重写重配不用全片重来！",
+      "id": "scene-14",
+      "title": "击鼓",
+      "narration": "鼓槌落下切近景",
       "subChunks": [
-        "哪幕不满意直接说",
-        "重写重配不用全片重来"
+        "鼓槌落下切近景"
       ],
       "accentWords": [
-        "对 AI 说",
-        "单幕重修"
+        "鼓槌",
+        "近景"
       ],
-      "visualBlueprint": "AppWindow 完整展示时间线截图，全部界面边界保留；外围标注V1分镜、A1混音双轨。独立放大框逐拍强调单幕选择、对AI说、重修入口，旁侧代码标签显示ai_refine_scene，并补充单幕重配与AI声学修音，不伪造操作后结果。",
-      "motionNotes": "AppWindow 完整展示时间线截图，全部界面边界保留；外围标注V1分镜、A1混音双轨。独立放大框逐拍强调单幕选择、对AI说、重修入口，旁侧代码标签显示ai_refine_scene，并补充单幕重配与AI声学修音，不伪造操作后结果。",
-      "emotion": "平静",
-      "recipe": "hold",
-      "layout": "app-focus-shot",
-      "kenBurns": "hold",
-      "fromScale": 1,
-      "toScale": 1.02,
-      "transition": "block-wipe",
+      "threePreset": "cyber-terrain",
+      "stageSpec": {
+        "archetype": "slash-climax",
+        "motion": "一次落槌接一次圆纹扩散",
+        "sfx": "干脆鼓击",
+        "mood": "crimson-war",
+        "setting": "palace-stairs",
+        "bannerChar": "汉",
+        "headwear": "emperor",
+        "weapon": "spear",
+        "threePreset": "cyber-terrain"
+      },
+      "beatCount": 1,
+      "visualBlueprint": "鼓槌自画面上沿砸落，鼓师手腕随鼓皮反弹；圆形金纹从鼓心扩散，正好套住骑手眼中的日轮。",
+      "motionNotes": "鼓槌自画面上沿砸落，鼓师手腕随鼓皮反弹；圆形金纹从鼓心扩散，正好套住骑手眼中的日轮。",
+      "emotion": "激昂有力",
+      "voiceEmotion": "激昂有力",
+      "role": "storyteller",
+      "speechRate": 1.12,
+      "recipe": "pull_out",
+      "layout": "freeform-stage",
+      "kenBurns": "zoom-out",
+      "fromScale": 1.24,
+      "toScale": 1,
+      "transition": "zoom-punch",
       "highlights": [
-        "V1 分镜 + A1 混音",
-        "ai_refine_scene",
-        "单幕重配 / AI 声学修音"
+        "第 14 幕",
+        "声画同步",
+        "节奏转场"
       ],
       "cams": [
         {
           "t": 0,
           "fx": 0.5,
           "fy": 0.5,
-          "z": 1
+          "z": 1.03
         },
         {
-          "t": 0.8,
+          "t": 0.35,
+          "fx": 0.48,
+          "fy": 0.46,
+          "z": 1.24
+        },
+        {
+          "t": 0.86,
           "fx": 0.5,
           "fy": 0.5,
-          "z": 1
+          "z": 1.06
         }
       ],
-      "windowTitle": "分步监看与单幕修改",
-      "durationSec": 3.095,
+      "windowTheme": "auto",
+      "windowTitle": "拍点切镜",
+      "durationSec": 0.508,
+      "assetRefs": [],
+      "_mediaDimMap": {}
+    },
+    {
+      "id": "scene-15",
+      "title": "过旗",
+      "narration": "只用0.5拍换景",
+      "subChunks": [
+        "只用0.5拍换景"
+      ],
+      "accentWords": [
+        "0.5拍"
+      ],
+      "threePreset": "particle-vortex",
+      "stageSpec": {
+        "archetype": "cavalry-rush",
+        "motion": "旗角单向横扫",
+        "sfx": "短促破风",
+        "mood": "crimson-war",
+        "setting": "palace-stairs",
+        "bannerChar": "汉",
+        "headwear": "emperor",
+        "weapon": "spear",
+        "threePreset": "particle-vortex"
+      },
+      "beatCount": 0.5,
+      "visualBlueprint": "骑手擦镜而过，旗布在半拍内扫满银幕；旗角留下的金线不灭，下一镜正从这根线上荡开声纹。",
+      "motionNotes": "骑手擦镜而过，旗布在半拍内扫满银幕；旗角留下的金线不灭，下一镜正从这根线上荡开声纹。",
+      "emotion": "激昂有力",
+      "voiceEmotion": "激昂有力",
+      "role": "storyteller",
+      "speechRate": 1.12,
+      "recipe": "pan_down",
+      "layout": "freeform-stage",
+      "kenBurns": "pan-down",
+      "fromScale": 1.12,
+      "toScale": 1.15,
+      "transition": "slash-wipe",
+      "highlights": [
+        "第 15 幕",
+        "声画同步",
+        "节奏转场"
+      ],
+      "windowTheme": "auto",
+      "windowTitle": "半拍切镜",
+      "durationSec": 0.26,
+      "assetRefs": [],
+      "_mediaDimMap": {}
+    },
+    {
+      "id": "scene-16",
+      "title": "寻声",
+      "narration": "204+种音色任你挑",
+      "subChunks": [
+        "204+种音色任你挑"
+      ],
+      "accentWords": [
+        "204+种音色"
+      ],
+      "threePreset": "floating-monoliths",
+      "stageSpec": {
+        "archetype": "farewell-tent",
+        "motion": "弦线余振，原图保持静止",
+        "sfx": "单弦泛音，无人声",
+        "threePreset": "floating-monoliths"
+      },
+      "beatCount": 4,
+      "visualBlueprint": "完整音色弹窗从旗幕后显出，窗沿乐师拨弦；同一根弦引向克隆页签，仅标入口，不伪造试听声。",
+      "motionNotes": "完整音色弹窗从旗幕后显出，窗沿乐师拨弦；同一根弦引向克隆页签，仅标入口，不伪造试听声。",
+      "emotion": "欢快热情",
+      "voiceEmotion": "欢快热情",
+      "role": "storyteller",
+      "speechRate": 1.08,
+      "recipe": "pan_across",
+      "layout": "app-focus-shot",
+      "kenBurns": "pan-right",
+      "fromScale": 1.1,
+      "toScale": 1.12,
+      "transition": "iris-circle",
+      "highlights": [
+        "本地音色库",
+        "3 步克隆自己的声音"
+      ],
+      "windowTheme": "light",
+      "windowTitle": "IndexTTS-2.5",
+      "durationSec": 2.034,
+      "assetRefs": [
+        "assets/images/image-ui-06-voice-catalog-e920.png"
+      ],
+      "_mediaDimMap": {}
+    },
+    {
+      "id": "scene-17",
+      "title": "让声",
+      "narration": "人声起时配乐退后",
+      "subChunks": [
+        "人声起时配乐退后"
+      ],
+      "accentWords": [
+        "人声",
+        "配乐退后"
+      ],
+      "threePreset": "chrono-helix",
+      "stageSpec": {
+        "archetype": "duel-confront",
+        "motion": "双轨共用时间游标，侧链只压低配乐",
+        "sfx": "以鼓和弦演示起伏，不播放人声",
+        "mood": "crimson-war",
+        "setting": "palace-stairs",
+        "bannerChar": "汉",
+        "headwear": "emperor",
+        "weapon": "spear",
+        "threePreset": "chrono-helix"
+      },
+      "beatCount": 4,
+      "visualBlueprint": "乐师双手分别牵动两根弦，朱色人声包络隆起时金色配乐包络下沉；朱峰过去，金弦平滑回升。",
+      "motionNotes": "乐师双手分别牵动两根弦，朱色人声包络隆起时金色配乐包络下沉；朱峰过去，金弦平滑回升。",
+      "emotion": "重点强调",
+      "voiceEmotion": "重点强调",
+      "role": "storyteller",
+      "speechRate": 1.06,
+      "recipe": "face_focus",
+      "layout": "freeform-stage",
+      "kenBurns": "zoom-in",
+      "fromScale": 1.08,
+      "toScale": 1.25,
+      "transition": "slash-wipe",
+      "highlights": [
+        "人声轨",
+        "配乐轨"
+      ],
+      "windowTheme": "auto",
+      "windowTitle": "FFmpeg 侧链闪避",
+      "durationSec": 2.034,
+      "assetRefs": [],
+      "_mediaDimMap": {}
+    },
+    {
+      "id": "scene-18",
+      "title": "改镜",
+      "narration": "要改哪一幕就改哪一幕",
+      "subChunks": [
+        "要改哪一幕就改哪一幕"
+      ],
+      "accentWords": [
+        "哪一幕"
+      ],
+      "threePreset": "matrix-cubes",
+      "stageSpec": {
+        "archetype": "bamboo-slips",
+        "motion": "单签抬起与单幕选择呼应",
+        "sfx": "竹签轻碰",
+        "threePreset": "matrix-cubes"
+      },
+      "beatCount": 4,
+      "visualBlueprint": "剪辑师在窗外拈起一枚竹签，完整时间线居中；细金框只圈当前分镜选项，其余镜头与配乐轨不动。",
+      "motionNotes": "剪辑师在窗外拈起一枚竹签，完整时间线居中；细金框只圈当前分镜选项，其余镜头与配乐轨不动。",
+      "emotion": "重点强调",
+      "voiceEmotion": "重点强调",
+      "role": "narrator",
+      "speechRate": 1.08,
+      "recipe": "impact",
+      "layout": "app-focus-shot",
+      "kenBurns": "zoom-in",
+      "fromScale": 1.15,
+      "toScale": 1,
+      "transition": "zoom-punch",
+      "highlights": [
+        "V1 分镜 · A1 混音",
+        "ai_refine_scene"
+      ],
+      "windowTheme": "light",
+      "windowTitle": "分步精修工作台",
+      "durationSec": 2.034,
       "assetRefs": [
         "assets/images/image-ui-05-studio-timeline-9f84.png"
       ],
       "_mediaDimMap": {}
     },
     {
-      "id": "scene-18",
-      "title": "任务可控，出错有路可退",
-      "narration": "暂停恢复强停重试，任务日志全程可追！",
+      "id": "scene-19",
+      "title": "续程",
+      "narration": "从断点继续跑任务",
       "subChunks": [
-        "暂停恢复强停重试",
-        "任务日志全程可追"
+        "从断点继续跑任务"
       ],
       "accentWords": [
-        "断点重试",
-        "子进程调度"
+        "断点",
+        "继续"
       ],
-      "visualBlueprint": "AppWindow 等比完整展示任务监控截图，主窗口不裁切；外围四个控制标签依拍亮起暂停、恢复、强停子进程、断点单步重试，独立放大框强调日志区；不添加虚构任务状态或未经素材支持的成功记录。",
-      "motionNotes": "AppWindow 等比完整展示任务监控截图，主窗口不裁切；外围四个控制标签依拍亮起暂停、恢复、强停子进程、断点单步重试，独立放大框强调日志区；不添加虚构任务状态或未经素材支持的成功记录。",
-      "emotion": "平静",
-      "recipe": "hold",
+      "threePreset": "orbital-core",
+      "stageSpec": {
+        "archetype": "cavalry-rush",
+        "motion": "马步由停驻过渡为小跑",
+        "sfx": "重启一记蹄音",
+        "threePreset": "orbital-core"
+      },
+      "beatCount": 4,
+      "visualBlueprint": "驿骑在窗沿的断线处重新起跑，整张任务监控页不动；金框落到从此重试，保留原有日志与状态。",
+      "motionNotes": "驿骑在窗沿的断线处重新起跑，整张任务监控页不动；金框落到从此重试，保留原有日志与状态。",
+      "emotion": "激昂有力",
+      "voiceEmotion": "激昂有力",
+      "role": "narrator",
+      "speechRate": 1.09,
+      "recipe": "push_in",
       "layout": "app-focus-shot",
-      "kenBurns": "hold",
+      "kenBurns": "zoom-in",
       "fromScale": 1,
-      "toScale": 1.02,
+      "toScale": 1.22,
       "transition": "glitch-cut",
       "highlights": [
-        "暂停 / 恢复",
-        "一键强停子进程",
-        "断点单步重试 / 实时日志"
+        "执行日志",
+        "暂停 · 恢复 · 断点重试"
       ],
-      "cams": [
-        {
-          "t": 0,
-          "fx": 0.5,
-          "fy": 0.5,
-          "z": 1
-        },
-        {
-          "t": 0.8,
-          "fx": 0.5,
-          "fy": 0.5,
-          "z": 1
-        }
-      ],
-      "windowTitle": "4-Agent 任务与子进程监控",
-      "durationSec": 2.857,
+      "windowTheme": "light",
+      "windowTitle": "任务监控",
+      "durationSec": 2.034,
       "assetRefs": [
         "assets/images/image-ui-07-task-monitor-a10a.png"
       ],
       "_mediaDimMap": {}
     },
     {
-      "id": "scene-19",
-      "title": "响度、黑屏、遮挡提前查",
-      "narration": "响度黑屏遮挡先预检，发布之前少踩坑！",
-      "subChunks": [
-        "响度黑屏遮挡先预检",
-        "发布之前少踩坑"
-      ],
-      "accentWords": [
-        "EBU R128",
-        "安全区预检"
-      ],
-      "visualBlueprint": "由 AI 主程编写高燃全矢量 SVG 动效！三张检测卡依次出现EBU R128广播响度、零黑屏检测、平台防遮挡安全区；竖屏框展示抖音、小红书、B站安全区轮廓切换。QA 7/7仅作产品质检项目标识，明确不是本片已运行通过的报告。",
-      "motionNotes": "由 AI 主程编写高燃全矢量 SVG 动效！三张检测卡依次出现EBU R128广播响度、零黑屏检测、平台防遮挡安全区；竖屏框展示抖音、小红书、B站安全区轮廓切换。QA 7/7仅作产品质检项目标识，明确不是本片已运行通过的报告。",
-      "emotion": "平静",
-      "recipe": "impact",
-      "layout": "metric-dashboard",
-      "kenBurns": "zoom-in",
-      "fromScale": 1.15,
-      "toScale": 1,
-      "transition": "light-wipe",
-      "highlights": [
-        "EBU R128 广播响度",
-        "零黑屏检测 / QA 7/7",
-        "抖音 / 小红书 / B站安全区"
-      ],
-      "cams": [
-        {
-          "t": 0,
-          "fx": 0.5,
-          "fy": 0.5,
-          "z": 1
-        },
-        {
-          "t": 0.8,
-          "fx": 0.5,
-          "fy": 0.5,
-          "z": 1.06
-        }
-      ],
-      "windowTitle": "发布前质量预检",
-      "durationSec": 3.095,
-      "assetRefs": [],
-      "_mediaDimMap": {}
-    },
-    {
       "id": "scene-20",
-      "title": "代码免费商用，配置本地隔离",
-      "narration": "代码采用宽松开源协议，个人商用都免费！",
+      "title": "校声",
+      "narration": "交片之前先量响度",
       "subChunks": [
-        "代码采用宽松开源协议",
-        "个人商用都免费"
+        "交片之前先量响度"
       ],
       "accentWords": [
-        "MIT License",
-        "免费可商用"
+        "量响度"
       ],
-      "visualBlueprint": "由 AI 主程编写高燃全矢量 SVG 动效！MIT License开源铭牌居中，第一拍呈现个人与商业免费；第二拍三张字体卡标注SIL OFL：Noto Sans SC、思源宋体、JetBrains Mono；第三拍显示零硬编码路径、零私有密钥、.env隔离本地路径。底部保留素材、声音及外部服务另须遵守各自授权提示，不暗示全部第三方资源均属MIT。",
-      "motionNotes": "由 AI 主程编写高燃全矢量 SVG 动效！MIT License开源铭牌居中，第一拍呈现个人与商业免费；第二拍三张字体卡标注SIL OFL：Noto Sans SC、思源宋体、JetBrains Mono；第三拍显示零硬编码路径、零私有密钥、.env隔离本地路径。底部保留素材、声音及外部服务另须遵守各自授权提示，不暗示全部第三方资源均属MIT。",
-      "emotion": "平静",
+      "threePreset": "cyber-terrain",
+      "stageSpec": {
+        "archetype": "hero-numeral",
+        "motion": "短时游标与整段积分指针分别运动",
+        "sfx": "铜衡轻鸣",
+        "mood": "crimson-war",
+        "setting": "palace-stairs",
+        "bannerChar": "汉",
+        "headwear": "emperor",
+        "weapon": "spear",
+        "threePreset": "cyber-terrain"
+      },
+      "beatCount": 4,
+      "visualBlueprint": "掌秤人提起铜衡，一卷声波从秤下走完；瞬时刻线仍在跳动，整段响度的金色读数位置渐渐稳定。",
+      "motionNotes": "掌秤人提起铜衡，一卷声波从秤下走完；瞬时刻线仍在跳动，整段响度的金色读数位置渐渐稳定。",
+      "emotion": "重点强调",
+      "voiceEmotion": "重点强调",
+      "role": "narrator",
+      "speechRate": 1.05,
       "recipe": "pull_out",
-      "layout": "card-fan-opener",
+      "layout": "freeform-stage",
       "kenBurns": "zoom-out",
       "fromScale": 1.24,
       "toScale": 1,
       "transition": "iris-circle",
       "highlights": [
-        "MIT License / 免费可商用",
-        "SIL OFL 开源商用字体",
-        ".env 本地路径隔离"
+        "EBU R128"
       ],
-      "cams": [
-        {
-          "t": 0,
-          "fx": 0.5,
-          "fy": 0.5,
-          "z": 1.1
-        },
-        {
-          "t": 0.8,
-          "fx": 0.5,
-          "fy": 0.5,
-          "z": 1
-        }
-      ],
-      "windowTitle": "开源许可与本地配置",
-      "durationSec": 3.095,
+      "windowTheme": "auto",
+      "windowTitle": "EBU R128 响度预检",
+      "durationSec": 2.034,
       "assetRefs": [],
       "_mediaDimMap": {}
     },
     {
       "id": "scene-21",
-      "title": "最后一步，把发布资料带走",
-      "narration": "一键导出发布包，成片封面清单一起带走！",
+      "title": "避挡",
+      "narration": "别让字幕落在遮挡区",
       "subChunks": [
-        "一键导出发布包",
-        "成片封面清单一起带走"
+        "别让字幕落在遮挡区"
       ],
       "accentWords": [
-        "Publish Pack",
-        "一键导出"
+        "字幕",
+        "遮挡区"
       ],
-      "visualBlueprint": "由 AI 主程编写高燃全矢量 SVG 动效！全流程节点高速收束到Publish Pack，原生矢量文件卡依次弹出成片、封面、发布清单；卡片组成发布交付栈，最后一拍翻转为开源仓库卡，先行完整显示https://github.com/Merziller/dsh-video-workbench，不制作虚假导出实机界面。",
-      "motionNotes": "由 AI 主程编写高燃全矢量 SVG 动效！全流程节点高速收束到Publish Pack，原生矢量文件卡依次弹出成片、封面、发布清单；卡片组成发布交付栈，最后一拍翻转为开源仓库卡，先行完整显示https://github.com/Merziller/dsh-video-workbench，不制作虚假导出实机界面。",
-      "emotion": "平静",
-      "recipe": "pull_out",
-      "layout": "workflow-steps",
-      "kenBurns": "zoom-out",
-      "fromScale": 1.24,
-      "toScale": 1,
-      "transition": "flash-cut",
+      "threePreset": "particle-vortex",
+      "stageSpec": {
+        "archetype": "strategic-map",
+        "motion": "灯扫边界后演示字幕回移",
+        "sfx": "越界木响，归位轻扣",
+        "mood": "void-gold",
+        "setting": "palace-stairs",
+        "bannerChar": "汉",
+        "headwear": "emperor",
+        "weapon": "spear",
+        "threePreset": "particle-vortex"
+      },
+      "beatCount": 4,
+      "visualBlueprint": "持灯人走过竖幅城门，朱色蒙层显出危险边带；一行越界字幕被灯光照红，移入安全区后恢复米白。",
+      "motionNotes": "持灯人走过竖幅城门，朱色蒙层显出危险边带；一行越界字幕被灯光照红，移入安全区后恢复米白。",
+      "emotion": "重点强调",
+      "voiceEmotion": "重点强调",
+      "role": "narrator",
+      "speechRate": 1.07,
+      "recipe": "pan_down",
+      "layout": "freeform-stage",
+      "kenBurns": "pan-down",
+      "fromScale": 1.12,
+      "toScale": 1.15,
+      "transition": "slash-wipe",
       "highlights": [
-        "一键 Publish Pack",
-        "成片 / 封面 / 发布清单",
-        "https://github.com/Merziller/dsh-video-workbench"
+        "字幕安全区"
       ],
-      "cams": [
-        {
-          "t": 0,
-          "fx": 0.5,
-          "fy": 0.5,
-          "z": 1.08
-        },
-        {
-          "t": 0.8,
-          "fx": 0.5,
-          "fy": 0.5,
-          "z": 1
-        }
-      ],
-      "windowTitle": "Publish Pack 发布交付",
-      "durationSec": 2.857,
+      "windowTheme": "auto",
+      "windowTitle": "抖音防遮挡安全区预检",
+      "durationSec": 2.034,
       "assetRefs": [],
       "_mediaDimMap": {}
     },
     {
       "id": "scene-22",
-      "title": "开源仓库，立即点亮 Star",
-      "narration": "GitHub 开源仓库 Merziller 斜杠 dsh-video-workbench，点亮 Star 立即免费上手！",
+      "title": "交片",
+      "narration": "一键打包带走成片",
       "subChunks": [
-        "GitHub 开源仓库 Merziller 斜杠 dsh-video-workbench",
-        "点亮 Star 立即免费上手！"
+        "一键打包带走成片"
       ],
       "accentWords": [
-        "GitHub 开源仓库",
+        "一键打包",
+        "成片"
+      ],
+      "threePreset": "floating-monoliths",
+      "stageSpec": {
+        "archetype": "plaque-summary",
+        "motion": "卷轴入匣，合盖后递出",
+        "sfx": "印面落下接低鼓",
+        "mood": "bronze-hall",
+        "setting": "palace-stairs",
+        "bannerChar": "汉",
+        "headwear": "emperor",
+        "weapon": "spear",
+        "threePreset": "floating-monoliths"
+      },
+      "beatCount": 4,
+      "visualBlueprint": "主将把成片卷轴装入长匣，匣面压出 Publish Pack 金印；镜头顺着封缄拉远，递匣的手伸向城门外。",
+      "motionNotes": "主将把成片卷轴装入长匣，匣面压出 Publish Pack 金印；镜头顺着封缄拉远，递匣的手伸向城门外。",
+      "emotion": "激昂有力",
+      "voiceEmotion": "激昂有力",
+      "role": "narrator",
+      "speechRate": 1.1,
+      "recipe": "pan_across",
+      "layout": "freeform-stage",
+      "kenBurns": "pan-right",
+      "fromScale": 1.1,
+      "toScale": 1.12,
+      "transition": "zoom-punch",
+      "highlights": [
+        "Publish Pack",
+        "1080P MP4"
+      ],
+      "windowTheme": "auto",
+      "windowTitle": "Publish Pack",
+      "durationSec": 2.034,
+      "assetRefs": [],
+      "_mediaDimMap": {}
+    },
+    {
+      "id": "scene-23",
+      "title": "开城",
+      "narration": "源码开放商用免费",
+      "subChunks": [
+        "源码开放商用免费"
+      ],
+      "accentWords": [
+        "源码开放",
+        "商用免费"
+      ],
+      "threePreset": "chrono-helix",
+      "stageSpec": {
+        "archetype": "plaque-summary",
+        "motion": "门扇向两侧退，地址保持静止",
+        "sfx": "门闩滑开",
+        "repositoryDisplay": "完整地址独占一行，金字高对比，与下镜共用位置",
+        "mood": "bronze-hall",
+        "setting": "palace-stairs",
+        "bannerChar": "汉",
+        "headwear": "emperor",
+        "weapon": "spear",
+        "threePreset": "chrono-helix"
+      },
+      "beatCount": 4,
+      "visualBlueprint": "守门人撤下门闩，城门后出现刻有 MIT 的开源铜牌；完整仓库地址自首帧固定在画心，跨镜不移。",
+      "motionNotes": "守门人撤下门闩，城门后出现刻有 MIT 的开源铜牌；完整仓库地址自首帧固定在画心，跨镜不移。",
+      "emotion": "重点强调",
+      "voiceEmotion": "重点强调",
+      "role": "narrator",
+      "speechRate": 1.07,
+      "recipe": "face_focus",
+      "layout": "freeform-stage",
+      "kenBurns": "zoom-in",
+      "fromScale": 1.08,
+      "toScale": 1.25,
+      "transition": "iris-circle",
+      "highlights": [
+        "MIT License",
+        "https://github.com/Merziller/dsh-video-workbench"
+      ],
+      "windowTheme": "auto",
+      "windowTitle": "MIT License",
+      "durationSec": 2.034,
+      "assetRefs": [],
+      "_mediaDimMap": {}
+    },
+    {
+      "id": "scene-24",
+      "title": "点星",
+      "narration": "点亮Star立即免费上手",
+      "subChunks": [
+        "点亮Star立即免费上手"
+      ],
+      "accentWords": [
         "Star",
         "免费上手"
       ],
-      "visualBlueprint": "由 AI 主程编写高燃全矢量 SVG 动效！禁止截图。首帧即完整呈现DSH Video Workbench与MIT开源铭牌，中央最高对比大字持续高亮完整地址https://github.com/Merziller/dsh-video-workbench，按竖屏可用宽度自动适配字号、不省略、不截断；下方完整显示git clone https://github.com/Merziller/dsh-video-workbench.git。Star矢量星标重拍点亮，粒子向仓库铭牌汇聚。旁白保持同一句连续音频，不拆成两次调用；承接上一镜持续可见的仓库卡。",
-      "motionNotes": "由 AI 主程编写高燃全矢量 SVG 动效！禁止截图。首帧即完整呈现DSH Video Workbench与MIT开源铭牌，中央最高对比大字持续高亮完整地址https://github.com/Merziller/dsh-video-workbench，按竖屏可用宽度自动适配字号、不省略、不截断；下方完整显示git clone https://github.com/Merziller/dsh-video-workbench.git。Star矢量星标重拍点亮，粒子向仓库铭牌汇聚。旁白保持同一句连续音频，不拆成两次调用；承接上一镜持续可见的仓库卡。",
-      "emotion": "激昂",
+      "threePreset": "matrix-cubes",
+      "stageSpec": {
+        "archetype": "channel-end",
+        "motion": "只让星芒闪动，地址与号召均不滚动",
+        "sfx": "单声星铃，尾音收净",
+        "closingLine": "GitHub 开源仓库 Merziller 斜杠 dsh-video-workbench，点亮 Star 立即免费上手！",
+        "captionMode": "完整号召作为同一句片尾字幕，不另叠短句，不朗读",
+        "mood": "ash-twilight",
+        "setting": "palace-stairs",
+        "bannerChar": "汉",
+        "headwear": "emperor",
+        "weapon": "spear",
+        "headline": "点星",
+        "subheadline": "点亮Star立即免费上手",
+        "threePreset": "matrix-cubes"
+      },
+      "beatCount": 4,
+      "visualBlueprint": "沿用上一镜定住的金色地址，递匣人与接匣人同时松手，匣面亮起一颗星；下方完整号召稳定留屏。",
+      "motionNotes": "沿用上一镜定住的金色地址，递匣人与接匣人同时松手，匣面亮起一颗星；下方完整号召稳定留屏。",
+      "emotion": "激昂有力",
+      "voiceEmotion": "激昂有力",
+      "role": "narrator",
+      "speechRate": 1.1,
       "recipe": "freeze_end",
-      "layout": "kinetic-impact",
+      "layout": "freeform-stage",
       "kenBurns": "zoom-out",
       "fromScale": 1.16,
       "toScale": 1,
-      "transition": "cut",
+      "transition": "flash-cut",
       "highlights": [
-        "https://github.com/Merziller/dsh-video-workbench",
-        "MIT License",
-        "点亮 Star · 立即免费上手"
+        "https://github.com/Merziller/dsh-video-workbench"
       ],
-      "cams": [
-        {
-          "t": 0,
-          "fx": 0.5,
-          "fy": 0.5,
-          "z": 1
-        },
-        {
-          "t": 0.85,
-          "fx": 0.5,
-          "fy": 0.5,
-          "z": 1
-        }
-      ],
-      "windowTitle": "GitHub · Merziller/dsh-video-workbench",
-      "durationSec": 3.095,
+      "windowTheme": "auto",
+      "windowTitle": "DSH Video Workbench",
+      "durationSec": 2.034,
       "assetRefs": [],
       "_mediaDimMap": {}
     }

@@ -140,6 +140,7 @@ window.__ModuleLoader__?.load({
       'project/history/diff', 'project/history/restore', 'project/history/snapshot', 'project/history/prune', 'project/scene-lock',
       'project/scene-overrides', 'project/scene-overrides/batch', 'project/characters/save', 'project/characters/delete',
       'project/characters/attach', 'project/stock/search', 'project/stock/import', 'project/refine',
+      'project/preview/session', 'project/preview/revoke',
       'publish-pack/cover', 'plaza/submit', 'plaza/submissions/delete', 'plaza/remote-sync', 'plaza/reveal',
       'style-presets/save', 'style-presets/rename', 'style-presets/delete',
       'asr/install', 'talk/roughcut', 'talk/build', 'talk/transcribe', 'talk/pack', 'footage/index', 'highlight/build',
@@ -153,6 +154,7 @@ window.__ModuleLoader__?.load({
     const KIT_API_NO_REFRESH = new Set([
       'llm-test', 'tts-test', 'voices/clone-preview', 'cloud-media/assist-prompt', 'polish-topic', 'teleprompter/generate',
       'project/history/diff', 'project/stock/search', 'scopes', 'qa-deep',
+      'project/preview/session', 'project/preview/revoke',
       'plaza/submit', 'plaza/submissions/delete', 'plaza/reveal',
       'delivery/save-as',
       'cloud-media/test', 'connection-test',

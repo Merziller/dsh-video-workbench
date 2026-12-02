@@ -1,7 +1,7 @@
 {
   "name": "dsh-video-workbench",
-  "version": "0.8.1",
-  "description": "禾杨视频工坊（禾杨智绘出品）· 全智能体通用双引擎 AI 视频工作台 (DSH / Claude Code / Codex / WorkBuddy / Cursor / 无黑窗静默后台)：「我的动漫形象」会说话的动漫讲解员（免费档 / 本地模型 / 自带云端密钥）、AI 剪辑口播与 Vlog 高光、48 个 MCP & Cordis 工具、AI Agent 作战大屏（三套皮肤）、内置人物库与「人物画风」、AI 看图画面自检、影核广场 (CinePulse Hub) MOTION.md 模板社区、全品类自适应 FFmpeg 节拍卡点与 48kHz 音效母带、参考视频左右分屏同步对比、多轨时间轴可视化微调、可选 BYOK 云端生图/生视频/Suno & MiniMax 音频及自定义协议、可选本地 TTS 一键依赖安装包。原创作者: Merziller (QQ: 1411574209 | 微信: Merziller | k26789228@gmail.com)",
+  "version": "0.9.0",
+  "description": "禾杨视频工坊（禾杨智绘出品）· 全智能体通用双引擎 AI 视频工作台 (DSH / Claude Code / Codex / WorkBuddy / Cursor / 无黑窗静默后台)：洁净室 V1.0.0 工业级八步制片导演舱（五道立项锁、三大赛道与漫剧3档改编模式、逐步骤输出合同校验与自动返修闭环、全8步默认接真大模型、三类资产三世变体、6项本地机检与时间线预检）、AI Agent 作战大屏三皮肤全适配（nova-deck / ink-loom / prism-lab）、安全预览沙箱（v2 指纹回执 + 短期 previewTicket 隔离）、:4399 /api/opc/* 本机直通接口与双键防静默扣费硬熔断、禾杨算力 + 本机 Magpie + 第三方 BYOK 双轨算力、「我的动漫形象」、AI 剪辑口播与 Vlog 高光、51 个 MCP & 49 个 Cordis 工具（含 story_director_pipeline / story_prompt_templates）、AI 看图画面自检、影核广场 (CinePulse Hub) MOTION.md 模板社区、全品类自适应 FFmpeg 节拍卡点与 48kHz 音效母带、参考视频左右分屏同步对比、多轨时间轴可视化微调、可选本地 TTS 一键依赖安装包。原创作者: Merziller (QQ: 1411574209 | 微信: Merziller | k26789228@gmail.com)",
   "license": "MIT",
   "author": {
     "name": "Merziller",
@@ -98,6 +98,7 @@
     "dsh:video": "node ./scripts/dsh-runner.mjs video",
     "setup:profile": "node ./scripts/install-profile.mjs",
     "pack:bundle": "node ./scripts/pack-bundle.mjs",
+    "pack:check": "node ./scripts/pack-bundle.mjs",
     "test": "node ./scripts/self-test.mjs"
   },
   "dependencies": {

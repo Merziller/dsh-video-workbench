@@ -1,7 +1,7 @@
 {
   "name": "dsh-video-workbench",
-  "version": "0.8.1",
-  "description": "禾杨视频工坊 (DSH Video Workbench, 禾杨智绘出品) — Universal Multi-Agent Dual-Engine AI Video Studio (Remotion 4.x + Three.js 3D & HTML5 motion engine) with CinePulse Hub (影核广场) MOTION.md Template Plaza, Cross-Genre Adaptive Beat-Sync & 48kHz SFX Mastering, Reference vs Remake Split Sync Compare, Visual Multi-Track Timeline, Optional BYOK Cloud Media (Seedream/Seedance/Kling/Flux/Suno/MiniMax + Custom HTTP), and Optional Local TTS Cloning.",
+  "version": "0.9.0",
+  "description": "禾杨视频工坊 (DSH Video Workbench, 禾杨智绘出品) — Universal Multi-Agent Dual-Engine AI Video Studio (Remotion 4.x + Three.js 3D & HTML5 motion engine) with Clean-Room V1.0.0 Industrial 8-Step Story Director Studio (5-gate project lock, Wedding 3-era / Comic Drama 3-adapt-mode / Music MV tracks, per-step contract validation & auto-repair loop, default real LLM wiring, 51 MCP tools including story_director_pipeline & story_prompt_templates, multi-era asset bank, 6-rule local QC & ADU-P1-03 timeline preflight), 3 War-Room Skins (nova-deck / ink-loom / prism-lab), Hardened Preview Sandbox (v2 fingerprint seek-receipt + scoped previewTicket), Loopback :4399 /api/opc/* Bridge with Dual-Key Paid-Fallback Guard (allow_paid_fallback / allowPaidFallback), Dual-Track Compute (Heyang Compute + Local Magpie + BYOK), CinePulse Hub (影核广场), Beat-Sync Mastering, Reference Remake, and Optional Local TTS Cloning.",
   "author": {
     "name": "Merziller",
     "email": "k26789228@gmail.com",
@@ -21,6 +21,9 @@
     "motion-graphics",
     "beat-sync",
     "reference-remake",
+    "story-studio",
+    "preview-sandbox",
+    "opc-api",
     "tts",
     "mcp"
   ],

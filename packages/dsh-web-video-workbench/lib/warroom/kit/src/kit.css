@@ -1977,6 +1977,53 @@
   display: flex;
 }
 
+/* ---------------------------------------------------------------- 双轨算力置顶入口（严格使用 --pk-* 语义变量） */
+.pk-dual-track-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+  gap: var(--pk-gap);
+  min-width: 0;
+}
+.pk-dual-track-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: var(--pk-radius);
+  border: 1px solid var(--pk-line);
+  background: var(--pk-bg2);
+  color: var(--pk-ink);
+  min-width: 0;
+  transition: border-color 0.18s var(--pk-ease), background-color 0.18s var(--pk-ease);
+}
+.pk-dual-track-card.is-pinned {
+  border-color: color-mix(in srgb, var(--pk-acc) 50%, var(--pk-line));
+  background: color-mix(in srgb, var(--pk-acc-soft) 55%, var(--pk-bg2));
+}
+.pk-dual-track-card.is-active {
+  border-color: var(--pk-acc);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--pk-acc) 45%, transparent);
+}
+.pk-dual-track-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.pk-dual-track-url {
+  font: 600 11px/1.4 var(--pk-font-mono);
+  color: var(--pk-acc);
+  overflow-wrap: anywhere;
+}
+.pk-dual-track-hint {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--pk-ink2);
+  flex: 1 1 auto;
+}
+
 @media (prefers-reduced-motion: reduce) {
   #pk-root * {
     transition: none !important;

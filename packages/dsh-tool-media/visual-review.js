@@ -19,6 +19,34 @@ import { CUT_FRAMING_LOOSER, CUT_FRAMING_SPEC, CUT_FRAMING_ZH } from './beat-ana
 import { castIdsForScene, describeFigureZh, FIGURE_STYLE_ZH } from './figure-kit.js'
 import { extractJsonFromLlmText } from './llm-client.js'
 import { classifyVisionError } from './vision-capability.js'
+import {
+  assertSnapshotUsableForVisualReview,
+  isSnapshotUsableForVisualReview,
+} from '../dsh-tool-video-suite/index.js'
+
+export { assertSnapshotUsableForVisualReview, isSnapshotUsableForVisualReview }
+
+/**
+ * 视觉 AI 自检准入硬闸（A-01）：严禁将抓帧降级生成的占位图（isPlaceholder / realCaptureOk=false）送入视觉审查或返工提示词。
+ */
+export function assertVisualReviewFramesUsable(frames = [], snapshotResult = null) {
+  if (snapshotResult !== null && snapshotResult !== undefined) {
+    assertSnapshotUsableForVisualReview(snapshotResult)
+  }
+  for (const frame of Array.isArray(frames) ? frames : []) {
+    if (!frame || typeof frame !== 'object') continue
+    if (
+      frame.isPlaceholder === true ||
+      frame.realCaptureOk === false ||
+      frame.visualReviewEligible === false ||
+      frame.captureMethod === 'placeholder' ||
+      frame.captureMethod === 'ffmpeg-fallback'
+    ) {
+      assertSnapshotUsableForVisualReview(frame)
+    }
+  }
+  return true
+}
 
 export const REVIEW_ISSUE_KINDS = ['figure', 'empty', 'mismatch', 'text', 'dark', 'clutter', 'broken', 'static', 'cast', 'crop']
 
@@ -88,7 +116,8 @@ function figureStyleText(figureStyle = '', figureStyleNote = '') {
   return FIGURE_STYLE_ZH[figureStyle] || String(figureStyle)
 }
 
-export function buildVisualReviewRequest({ batchScenes = [], frames = [], genreLabel = '', figureStyle = '', figureStyleNote = '', width = 1920, height = 1080, cast = [], fine = false } = {}) {
+export function buildVisualReviewRequest({ batchScenes = [], frames = [], snapshotResult = null, genreLabel = '', figureStyle = '', figureStyleNote = '', width = 1920, height = 1080, cast = [], fine = false } = {}) {
+  assertVisualReviewFramesUsable(frames, snapshotResult)
   const styleText = figureStyleText(figureStyle, figureStyleNote)
   const anyCast = batchScenes.some((sc) => sceneCastForReview(sc, cast).length > 0)
   const ids = new Set(batchScenes.map((sc) => sc.id))
@@ -220,7 +249,8 @@ export function parseVisualReview(text = '', sceneIds = [], opts = {}) {
 }
 
 /** Rewrite request for the flagged shots of one batch (screenshots of those shots attached). */
-export function buildVisualFixRequest({ filePath, exportName, code, batchScenes = [], review = {}, frames = [], figureStyle = '', figureStyleNote = '', cast = [] } = {}) {
+export function buildVisualFixRequest({ filePath, exportName, code, batchScenes = [], review = {}, frames = [], snapshotResult = null, figureStyle = '', figureStyleNote = '', cast = [] } = {}) {
+  assertVisualReviewFramesUsable(frames, snapshotResult)
   const byId = new Map(batchScenes.map((s) => [s.id, s]))
   const styleText = figureStyleText(figureStyle, figureStyleNote)
   // a film with its own character style is never pushed onto the library's look by a rewrite

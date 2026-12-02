@@ -18,6 +18,7 @@ import {
   readdirSync,
   readFileSync,
   readSync,
+  realpathSync,
   renameSync,
   rmdirSync,
   rmSync,
@@ -27,7 +28,7 @@ import {
   writeFileSync,
   writeSync,
 } from 'node:fs'
-import { basename, extname, join, resolve } from 'node:path'
+import { basename, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { cpus } from 'node:os'
 import { pathToFileURL } from 'node:url'
 import {
@@ -67,18 +68,110 @@ const MIME = {
   '.otf': 'font/otf',
 }
 
-function startStaticProjectServer(projectDir) {
+/**
+ * Strictly resolve a static HTTP request pathname inside `projectRoot` using `realpathSync` + `path.relative`.
+ * Blocks `..` traversal, sibling-prefix bypasses (`/proj` vs `/proj-secret`), cross-drive/absolute paths,
+ * null bytes, invalid URI encoding, and symlink/junction escapes outside the real project root.
+ */
+export function resolveSafeStaticFile(projectRoot, rawPathname) {
+  let realRoot
+  try {
+    realRoot = realpathSync(resolve(projectRoot))
+  } catch {
+    return { ok: false, status: 404, reason: 'root_not_found' }
+  }
+
+  let rawPath = String(rawPathname || '/')
+  if (/^https?:\/\//i.test(rawPath)) {
+    try {
+      rawPath = new URL(rawPath).pathname
+    } catch {
+      return { ok: false, status: 400, reason: 'invalid_url' }
+    }
+  }
+  const pathOnly = rawPath.split('?')[0].split('#')[0]
+
+  let decoded
+  try {
+    decoded = decodeURIComponent(pathOnly)
+  } catch {
+    return { ok: false, status: 400, reason: 'invalid_uri_encoding' }
+  }
+  if (decoded.includes('\0')) {
+    return { ok: false, status: 403, reason: 'null_byte_rejected' }
+  }
+
+  const normalized = decoded.replace(/\\/g, '/').replace(/^\/+/, '') || 'index.html'
+  if (/^[a-zA-Z]:/.test(normalized) || isAbsolute(normalized)) {
+    return { ok: false, status: 403, reason: 'absolute_path_rejected' }
+  }
+
+  const candidate = resolve(realRoot, normalized)
+  const relCandidate = relative(realRoot, candidate)
+  if (
+    !relCandidate ||
+    relCandidate === '..' ||
+    relCandidate.startsWith(`..${sep}`) ||
+    relCandidate.startsWith('../') ||
+    isAbsolute(relCandidate)
+  ) {
+    return { ok: false, status: 403, reason: 'path_traversal_outside_root' }
+  }
+
+  if (!existsSync(candidate)) {
+    return { ok: false, status: 404, reason: 'not_found' }
+  }
+
+  let realTarget
+  try {
+    realTarget = realpathSync(candidate)
+  } catch {
+    return { ok: false, status: 404, reason: 'realpath_failed' }
+  }
+
+  const relReal = relative(realRoot, realTarget)
+  if (
+    !relReal ||
+    relReal === '..' ||
+    relReal.startsWith(`..${sep}`) ||
+    relReal.startsWith('../') ||
+    isAbsolute(relReal)
+  ) {
+    return { ok: false, status: 403, reason: 'symlink_escape_outside_root' }
+  }
+
+  let st
+  try {
+    st = statSync(realTarget)
+  } catch {
+    return { ok: false, status: 404, reason: 'stat_failed' }
+  }
+  if (st.isDirectory()) {
+    return { ok: false, status: 404, reason: 'is_directory' }
+  }
+
+  return { ok: true, status: 200, filePath: realTarget, stat: st, realRoot }
+}
+
+export function startStaticProjectServer(projectDir) {
   const absRoot = resolve(projectDir)
+  let realRoot = absRoot
+  try {
+    realRoot = realpathSync(absRoot)
+  } catch {}
   const server = createServer((req, res) => {
-    const url = new URL(req.url || '/', 'http://127.0.0.1')
-    const rel = decodeURIComponent(url.pathname).replace(/^\/+/, '') || 'index.html'
-    const file = resolve(absRoot, rel)
-    if (!file.startsWith(absRoot) || !existsSync(file) || statSync(file).isDirectory()) {
-      res.statusCode = 404
-      res.end('Not found')
+    const resolved = resolveSafeStaticFile(realRoot, req.url || '/')
+    if (!resolved.ok) {
+      res.writeHead(resolved.status, {
+        'Content-Type': 'text/plain; charset=utf-8',
+        'Cache-Control': 'no-store',
+        'X-Content-Type-Options': 'nosniff',
+      })
+      res.end(resolved.status === 403 ? 'Forbidden' : resolved.status === 400 ? 'Bad Request' : 'Not found')
       return
     }
-    const st = statSync(file)
+    const file = resolved.filePath
+    const st = resolved.stat
     const ext = extname(file).toLowerCase()
     const ctype = MIME[ext] || 'application/octet-stream'
     const range = req.headers.range
@@ -87,11 +180,22 @@ function startStaticProjectServer(projectDir) {
       if (m) {
         const start = Number(m[1])
         const end = m[2] ? Math.min(st.size - 1, Number(m[2])) : st.size - 1
+        if (start >= st.size || end < start) {
+          res.writeHead(416, {
+            'Content-Range': `bytes */${st.size}`,
+            'Cache-Control': 'no-store',
+            'X-Content-Type-Options': 'nosniff',
+          })
+          res.end()
+          return
+        }
         res.writeHead(206, {
           'Content-Range': `bytes ${start}-${end}/${st.size}`,
           'Accept-Ranges': 'bytes',
           'Content-Length': end - start + 1,
           'Content-Type': ctype,
+          'Cache-Control': 'no-store',
+          'X-Content-Type-Options': 'nosniff',
         })
         createReadStream(file, { start, end }).pipe(res)
         return
@@ -102,6 +206,7 @@ function startStaticProjectServer(projectDir) {
       'Content-Type': ctype,
       'Accept-Ranges': 'bytes',
       'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
     })
     createReadStream(file).pipe(res)
   })
@@ -499,7 +604,8 @@ export async function renderHtmlVideoToMp4({
             try { closeSync(mjpegFd) } catch {}
           }
 
-          const segSec = Number(((endFrameExclusive - startFrame) / fps).toFixed(3))
+          const segFrameCount = Math.max(1, endFrameExclusive - startFrame)
+          const segSec = Number((segFrameCount / fps).toFixed(3))
           try {
             const enc = await runCommandRedirected(
               ffmpeg,
@@ -509,7 +615,7 @@ export async function renderHtmlVideoToMp4({
                 '-c:v', 'libx264', '-preset', htmlHwPolicy.ffmpegPreset || 'medium', '-crf', '19', '-pix_fmt', 'yuv420p',
                 ...htmlFfThreadsArgs,
                 '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv',
-                '-g', String(Math.max(15, fps)), '-sc_threshold', '0', '-video_track_timescale', '90000', '-an', '-t', String(segSec),
+                '-g', String(Math.max(15, fps)), '-sc_threshold', '0', '-video_track_timescale', '90000', '-an', '-frames:v', String(segFrameCount),
                 outSilentMp4,
               ],
               { timeoutMs: Math.max(180_000, Math.round(segSec * 4500)), signal },
@@ -758,24 +864,48 @@ function listFilesNoFollow(dir, prefix = '', out = []) {
   return out
 }
 
-function quickFingerprint(absPath, size) {
-  const h = createHash('sha256')
-  h.update(String(size))
-  if (size <= 4 * 1024 * 1024) {
-    h.update(readFileSync(absPath))
-    return h.digest('hex')
+const FINGERPRINT_CACHE = new Map()
+const FINGERPRINT_CHUNK_BYTES = 1024 * 1024
+const FINGERPRINT_RACY_WINDOW_MS = 1500
+
+export function clearFingerprintCache() {
+  FINGERPRINT_CACHE.clear()
+}
+
+/**
+ * Full-content streaming SHA-256 fingerprint for assets of any size (zero >4 MiB sampling blind spots).
+ * Uses an in-memory `(absPath, size, mtimeMs, ctimeMs) -> sha256` index guarded by a racy-clean mtime window
+ * so recently modified files are always re-hashed in full.
+ */
+export function quickFingerprint(absPath, size, { bypassCache = false } = {}) {
+  const st = statSync(absPath)
+  const actualSize = Number.isFinite(Number(size)) && Number(size) === st.size ? Number(size) : st.size
+  const isRacy = Date.now() - st.mtimeMs < FINGERPRINT_RACY_WINDOW_MS
+  const cacheKey = `${absPath}|${actualSize}|${st.mtimeMs}|${st.ctimeMs}`
+
+  if (!bypassCache && !isRacy && FINGERPRINT_CACHE.has(cacheKey)) {
+    return FINGERPRINT_CACHE.get(cacheKey)
   }
+
+  const h = createHash('sha256')
+  h.update(`${actualSize}:`)
   const fd = openSync(absPath, 'r')
   try {
-    const buf = Buffer.alloc(65536)
-    for (const pos of [0, Math.floor(size / 2), Math.max(0, size - buf.length)]) {
-      const n = readSync(fd, buf, 0, buf.length, pos)
-      h.update(buf.subarray(0, n))
+    const chunkLen = Math.min(FINGERPRINT_CHUNK_BYTES, Math.max(65536, actualSize || 65536))
+    const buf = Buffer.allocUnsafe(chunkLen)
+    let bytesRead = 0
+    while ((bytesRead = readSync(fd, buf, 0, buf.length, null)) > 0) {
+      h.update(buf.subarray(0, bytesRead))
     }
   } finally {
     closeSync(fd)
   }
-  return h.digest('hex')
+  const digest = h.digest('hex')
+  if (!isRacy) {
+    if (FINGERPRINT_CACHE.size >= 4096) FINGERPRINT_CACHE.clear()
+    FINGERPRINT_CACHE.set(cacheKey, digest)
+  }
+  return digest
 }
 
 /**

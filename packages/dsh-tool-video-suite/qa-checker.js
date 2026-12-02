@@ -36,6 +36,7 @@ import {
 } from './qa-detectors.js'
 import { buildDeterminismCheck, runDeterminismCheck } from './determinism-check.js'
 import { buildNarrationQaCheck } from '../dsh-tool-media/narration-check.js'
+import { runTimelinePreflight } from '../dsh-tool-media/timeline-preflight.js'
 
 function parseFrameRate(rate, fallback = 30) {
   const m = /^(\d+(?:\.\d+)?)(?:\/(\d+(?:\.\d+)?))?$/.exec(String(rate || '').trim())
@@ -343,6 +344,149 @@ export function buildExposureCheck(exposure) {
   return null
 }
 
+export const QA_STATUS = Object.freeze({
+  PASS: 'pass',
+  PASS_WITH_WARNINGS: 'pass_with_warnings',
+  PARTIAL_SKIPPED: 'partial_skipped',
+  FAIL: 'fail',
+})
+
+/**
+ * Summarize QA checks into strict 4-state semantics (`pass | pass_with_warnings | partial_skipped | fail`),
+ * keeping `renderSucceeded` strictly decoupled from `qaPassed` and never treating skipped checks as passed.
+ */
+export function summarizeQaChecks(checks = [], { renderSucceeded = true } = {}) {
+  const list = Array.isArray(checks) ? checks : []
+  const isSkipped = (c) => Boolean(c && (c.skipped === true || c.severity === 'skipped' || c.status === 'skipped'))
+  const isFailed = (c) => Boolean(c && !isSkipped(c) && (c.passed === false || c.severity === 'fail' || c.status === 'fail'))
+  const isWarning = (c) => Boolean(c && !isSkipped(c) && !isFailed(c) && (c.severity === 'warning' || c.status === 'warning' || c.status === 'pass_with_warnings'))
+
+  const failedChecks = list.filter(isFailed)
+  const skippedChecks = list.filter(isSkipped)
+  const warningChecks = list.filter(isWarning)
+
+  let status = QA_STATUS.PASS
+  if (!renderSucceeded || failedChecks.length > 0) {
+    status = QA_STATUS.FAIL
+  } else if (skippedChecks.length > 0) {
+    status = QA_STATUS.PARTIAL_SKIPPED
+  } else if (warningChecks.length > 0) {
+    status = QA_STATUS.PASS_WITH_WARNINGS
+  }
+
+  const qaPassed = status === QA_STATUS.PASS || status === QA_STATUS.PASS_WITH_WARNINGS
+  // short check names for the one-line verdict ("画面停留检测（卡点片…）" → "画面停留检测")
+  const shortName = (c) => String(c?.name || '检查项').replace(/\s*[（(].*$/, '')
+
+  let headline = '成片质检通过'
+  if (status === QA_STATUS.FAIL) {
+    headline = `成片质检未通过：${failedChecks.length ? failedChecks.map(shortName).join('、') : '成片渲染产物无效'}`
+  } else if (status === QA_STATUS.PARTIAL_SKIPPED) {
+    headline = `成片质检部分跳过（未完全通过）：已跳过 ${skippedChecks.map(shortName).join('、')}${warningChecks.length ? `；另有 ${warningChecks.length} 项提示` : ''}`
+  } else if (status === QA_STATUS.PASS_WITH_WARNINGS) {
+    headline = `成片质检通过（${warningChecks.length} 项提示：${warningChecks.map(shortName).join('、')}）`
+  }
+
+  return {
+    status,
+    renderSucceeded: Boolean(renderSucceeded),
+    qaPassed,
+    passed: qaPassed,
+    hasWarnings: warningChecks.length > 0,
+    hasSkipped: skippedChecks.length > 0,
+    failedChecks,
+    warningChecks,
+    skippedChecks,
+    headline,
+    failures: failedChecks.map((c) => `${c.name}：${c.value}`),
+    warnings: warningChecks.map((c) => `${c.name}：${c.value}`),
+    skipped: skippedChecks.map((c) => `${c.name}：${c.value}`),
+  }
+}
+
+export function buildTimelinePreflightQaCheck({ script = null, fps = 30, thresholds = {} } = {}) {
+  if (!script || typeof script !== 'object') return null
+  const realFps = Number(script.fps) > 0 ? Number(script.fps) : Number(fps) > 0 ? Number(fps) : 30
+  let clips = []
+  let allowGaps = false
+  let totalFrames = null
+
+  if (Array.isArray(script.timeline?.clips) && script.timeline.clips.length > 0) {
+    clips = script.timeline.clips
+    allowGaps = Boolean(script.timeline.allowGaps)
+    totalFrames = Number(script.timeline.totalFrames) > 0 ? Number(script.timeline.totalFrames) : null
+  } else if (Array.isArray(script.scenes) && script.scenes.length > 0) {
+    let cursor = 0
+    clips = script.scenes.map((sc, idx) => {
+      const startFrame = Number.isFinite(Number(sc?.startFrame)) ? Number(sc.startFrame) : cursor
+      const durFrames = Number.isFinite(Number(sc?.durationInFrames))
+        ? Number(sc.durationInFrames)
+        : Number.isFinite(Number(sc?.endFrame))
+          ? Number(sc.endFrame) - startFrame
+          : Number.isFinite(Number(sc?.durationSec))
+            ? Math.round(Number(sc.durationSec) * realFps)
+            : Math.round(3 * realFps)
+      const endFrame = Number.isFinite(Number(sc?.endFrame)) ? Number(sc.endFrame) : startFrame + durFrames
+      if (Number.isFinite(endFrame)) cursor = Math.max(cursor, endFrame)
+      return {
+        id: String(sc?.id || `scene-${String(idx + 1).padStart(2, '0')}`),
+        trackId: String(sc?.trackId || 'main'),
+        startFrame,
+        endFrame,
+        assetId: String(sc?.assetId || sc?.mediaPath || ''),
+        ...(sc?.dhash !== undefined ? { dhash: sc.dhash } : {}),
+      }
+    })
+    allowGaps = false
+    totalFrames = Number(script.totalDurationInFrames) > 0 ? Number(script.totalDurationInFrames) : null
+  } else {
+    return null
+  }
+
+  const preflight = runTimelinePreflight({ fps: realFps, totalFrames, allowGaps, clips }, thresholds)
+  const { errorCount = 0, warningCount = 0, candidateCount = 0 } = preflight.summary || {}
+  const issuePreview = (preflight.issues || [])
+    .slice(0, 3)
+    .map((it) => it.message)
+    .filter(Boolean)
+    .join('；')
+
+  if (errorCount > 0) {
+    return {
+      preflight,
+      check: {
+        name: '时间线预检 (ADU-P1-03)',
+        passed: false,
+        severity: 'fail',
+        status: 'fail',
+        value: `发现 ${errorCount} 项错误${warningCount ? `、${warningCount} 项提醒` : ''}（${realFps}fps）：${issuePreview}`,
+      },
+    }
+  }
+  if (warningCount > 0 || candidateCount > 0) {
+    return {
+      preflight,
+      check: {
+        name: '时间线预检 (ADU-P1-03)',
+        passed: true,
+        severity: 'warning',
+        status: 'warning',
+        value: `${realFps}fps · ${clips.length} 片段 · ${warningCount} 项提醒${candidateCount ? `、${candidateCount} 组近重复候选` : ''}：${issuePreview}`,
+      },
+    }
+  }
+  return {
+    preflight,
+    check: {
+      name: '时间线预检 (ADU-P1-03)',
+      passed: true,
+      severity: 'pass',
+      status: 'pass',
+      value: `${realFps}fps · ${clips.length} 片段无重叠/越界/异常切点`,
+    },
+  }
+}
+
 export async function runPostRenderQa({
   projectDir,
   mp4Path,
@@ -358,6 +502,8 @@ export async function runPostRenderQa({
   filmRhythm,
   determinismFrames,
   exposure = null,
+  timelinePreflight = true,
+  timelinePreflightThresholds = {},
   signal,
 }) {
   const absDir = resolve(projectDir)
@@ -368,9 +514,16 @@ export async function runPostRenderQa({
   if (!existsSync(targetMp4)) {
     const emptyReport = {
       ok: false,
+      status: QA_STATUS.FAIL,
+      renderSucceeded: false,
+      qaPassed: false,
       passed: false,
       mp4Path: targetMp4,
       errors: ['成片 MP4 文件不存在'],
+      headline: '成片质检未通过：成片 MP4 文件不存在',
+      failures: ['成片 MP4 文件不存在'],
+      warnings: [],
+      skipped: [],
       checks: [],
       checkedAt: new Date().toISOString(),
     }
@@ -535,6 +688,31 @@ export async function runPostRenderQa({
   const narrationCheck = buildNarrationQaCheck({ projectDir: absDir, script })
   if (narrationCheck) checks.push(narrationCheck)
 
+  // ADU-P1-03 纯数据时间线预检（按真实项目 fps 换算，绝不修改工程，不破坏既有四态语义）
+  let timelinePreflightReport = null
+  if (timelinePreflight !== false && script) {
+    try {
+      const pf = buildTimelinePreflightQaCheck({
+        script,
+        fps: videoFps,
+        thresholds: timelinePreflightThresholds,
+      })
+      if (pf) {
+        timelinePreflightReport = pf.preflight
+        checks.push(pf.check)
+      }
+    } catch (err) {
+      checks.push({
+        name: '时间线预检 (ADU-P1-03)',
+        passed: null,
+        skipped: true,
+        status: 'skipped',
+        severity: 'skipped',
+        value: `已跳过：${String(err?.message || err).slice(0, 160)}`,
+      })
+    }
+  }
+
   // Generate compact 3x3 verification contact sheet directly from final MP4
   const contactSheetOut = join(absDir, 'output', 'snapshot-3x3.png')
   if (actualDurationSec > 0.5 && actualW > 0 && actualH > 0) {
@@ -581,7 +759,9 @@ export async function runPostRenderQa({
       if (signal?.aborted) throw err
       checks.push({
         name: '时序质检 (闪烁/冻结/跳帧)',
-        passed: true,
+        passed: null,
+        skipped: true,
+        status: 'skipped',
         severity: 'skipped',
         value: `已跳过：${String(err?.message || err).slice(0, 160)}`,
       })
@@ -603,7 +783,9 @@ export async function runPostRenderQa({
       if (signal?.aborted) throw outcome.error
       checks.push({
         name: '画面停留检测（同一画面停留多久）',
-        passed: true,
+        passed: null,
+        skipped: true,
+        status: 'skipped',
         severity: 'skipped',
         value: `已跳过：${String(outcome.error?.message || outcome.error).slice(0, 160)}`,
       })
@@ -628,14 +810,16 @@ export async function runPostRenderQa({
     if (detCheck) checks.push(detCheck)
   }
 
-  const passed = checks.every((c) => c.passed)
-  const failedChecks = checks.filter((c) => c.passed === false)
-  const warningChecks = checks.filter((c) => c.severity === 'warning')
-  // short check names for the one-line verdict ("画面停留检测（卡点片…）" → "画面停留检测")
-  const shortName = (c) => String(c.name || '检查项').replace(/\s*[（(].*$/, '')
+  const renderSucceeded = Boolean(existsSync(targetMp4) && vStream.codec_name && actualDurationSec > 0)
+  const qaSummary = summarizeQaChecks(checks, { renderSucceeded })
   const report = {
     ok: true,
-    passed,
+    status: qaSummary.status,
+    renderSucceeded: qaSummary.renderSucceeded,
+    qaPassed: qaSummary.qaPassed,
+    passed: qaSummary.qaPassed,
+    hasWarnings: qaSummary.hasWarnings,
+    hasSkipped: qaSummary.hasSkipped,
     mp4Path: targetMp4,
     qaReportPath: qaOutPath,
     frameWallPath: existsSync(contactSheetOut) ? contactSheetOut : join(absDir, 'snapshot-3x3.png'),
@@ -662,13 +846,13 @@ export async function runPostRenderQa({
     shotRhythm: heldReport?.shot || null,
     // which FFmpeg filters the temporal pass used, and what was measured differently because a filter is missing
     qaCapabilities: temporalReport ? { filters: temporalReport.capabilities, notes: temporalReport.degraded } : null,
+    timelinePreflight: timelinePreflightReport,
     determinism,
     deep: Boolean(deep),
-    headline: passed
-      ? `成片质检通过${warningChecks.length ? `（${warningChecks.length} 项提示：${warningChecks.map(shortName).join('、')}）` : ''}`
-      : `成片质检未通过：${failedChecks.map(shortName).join('、')}`,
-    failures: failedChecks.map((c) => `${c.name}：${c.value}`),
-    warnings: warningChecks.map((c) => `${c.name}：${c.value}`),
+    headline: qaSummary.headline,
+    failures: qaSummary.failures,
+    warnings: qaSummary.warnings,
+    skipped: qaSummary.skipped,
     checks,
     checkedAt: new Date().toISOString(),
   }

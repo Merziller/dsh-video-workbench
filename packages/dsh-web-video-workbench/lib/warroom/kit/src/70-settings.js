@@ -1064,6 +1064,157 @@
     )
   }
 
+  /* ---- Dual-track pinned compute entry (禾杨算力 + 本机 Magpie + 第三方 API 槽) */
+  const DUAL_TRACK_DEFAULTS = [
+    {
+      id: 'heyang-compute',
+      track: 'heyang',
+      pinned: true,
+      name: '禾杨算力（官方聚合网关）',
+      badge: '闲鱼 24h 自动发码',
+      tone: 'acc',
+      baseUrl: 'https://api.heyangai.com/v1',
+      purchaseHint: '支持闲鱼 24h 自动发码购卡充值（即买即用，无需海外信用卡），一站式覆盖文本大模型、生图、生视频与音乐。',
+      btnLabel: '一键预填禾杨算力',
+    },
+    {
+      id: 'local-magpie',
+      track: 'magpie',
+      pinned: true,
+      name: '本机 Magpie（免费号池）',
+      badge: '默认优先 · 防烧钱熔断',
+      tone: 'ok',
+      baseUrl: 'http://127.0.0.1:3425/v1',
+      purchaseHint: '本机免费号池代理，免填 API Key；服务断线时默认硬熔断（PAID_FALLBACK_BLOCKED），绝不静默扣费。',
+      btnLabel: '一键接入本机 Magpie',
+    },
+    {
+      id: 'third-party-byok',
+      track: 'third_party',
+      pinned: false,
+      name: '第三方 API 槽（BYOK / 返佣）',
+      badge: '完整保留自填密钥',
+      tone: 'mute',
+      baseUrl: '自定义中转 / 火山方舟 / 可灵 / MiniMax / Suno / OpenAI',
+      purchaseHint: '完整保留用户自填第三方 API Key、自定义 Base URL 与上游返佣配置槽，与老配置 100% 兼容。',
+      btnLabel: '自填第三方 API 槽',
+    },
+  ]
+
+  function resolveDualTrackCards(ctx) {
+    const cm = (ctx.data && ctx.data.cloudMedia) || {}
+    const fromApi = Array.isArray(cm.computePresets) ? cm.computePresets : []
+    return DUAL_TRACK_DEFAULTS.map((def) => {
+      const hit = fromApi.find((p) => p && (p.id === def.id || p.track === def.track))
+      return {
+        ...def,
+        name: (hit && hit.name) || def.name,
+        baseUrl: (hit && hit.baseUrl) || def.baseUrl,
+        purchaseHint: (hit && (hit.purchaseHint || hit.docsHint)) || def.purchaseHint,
+      }
+    })
+  }
+
+  function renderDualTrackComputeSection(ctx, targetMode, rerender) {
+    const cards = resolveDualTrackCards(ctx)
+    const L = ctx.local
+    const cm = (ctx.data && ctx.data.cloudMedia) || {}
+    const cat = CLOUD_CATS.some((c) => c.value === L.cloudCat) ? L.cloudCat : 'image'
+    const currentBase = targetMode === 'cloud' ? S(L.cloudCfg && L.cloudCfg[cat] && L.cloudCfg[cat].baseUrl) : S(L.llm && L.llm.baseUrl)
+    const isCardActive = (c) => {
+      if (c.track === 'heyang') return currentBase.includes('api.heyangai.com')
+      if (c.track === 'magpie') return currentBase.includes('127.0.0.1:3425')
+      return Boolean(currentBase) && !currentBase.includes('api.heyangai.com') && !currentBase.includes('127.0.0.1:3425')
+    }
+    const applyTrack = (c) => {
+      if (targetMode === 'cloud') {
+        const D = L.cloudCfg && L.cloudCfg[cat]
+        if (!D) return
+        const presets = (cm.presets && cm.presets[cat]) || []
+        if (c.track === 'heyang') {
+          const p = presets.find((x) => x.id === `heyang-compute-${cat}` || x.track === 'heyang')
+          if (p) applyCloudPreset(D, p)
+          else {
+            D.providerId = `heyang-compute-${cat}`
+            D.baseUrl = c.baseUrl
+          }
+          PK.toast(`已套用禾杨算力（${c.baseUrl}），支持闲鱼 24h 自动发码购卡`, 'info')
+        } else if (c.track === 'magpie') {
+          const p = presets.find((x) => x.id === `local-magpie-${cat}` || x.track === 'magpie')
+          if (p) applyCloudPreset(D, p)
+          else {
+            D.providerId = `local-magpie-${cat}`
+            D.baseUrl = c.baseUrl
+          }
+          PK.toast(`已套用本机 Magpie 免费号池（${c.baseUrl}），免填密钥且受防静默扣费硬熔断保护`, 'success')
+        } else {
+          const p = presets.find((x) => !x.pinned && x.track !== 'heyang' && x.track !== 'magpie')
+          if (p) applyCloudPreset(D, p)
+          else {
+            D.providerId = 'custom'
+            D.protocol = 'custom'
+          }
+          PK.toast('已切换到第三方 API Key / 上游返佣配置槽，请在下方自填地址与密钥', 'info')
+        }
+        ctx.render()
+        return
+      }
+      const f = L.llm
+      if (!f) return
+      switchLlmMode(ctx, 'custom')
+      f.provider = 'custom'
+      f.format = 'openai-completions'
+      if (c.track === 'heyang') {
+        f.baseUrl = c.baseUrl
+        if (!S(f.model).trim()) f.model = 'deepseek-chat'
+        PK.toast(`已置顶预填禾杨算力（${c.baseUrl}），粘贴闲鱼 24h 自动发码卡密后点击保存`, 'info')
+      } else if (c.track === 'magpie') {
+        f.baseUrl = c.baseUrl
+        if (!S(f.model).trim()) f.model = 'magpie-default'
+        PK.toast(`已置顶预填本机 Magpie（${c.baseUrl}），免密钥直连且支持防烧钱硬熔断`, 'success')
+      } else {
+        PK.toast('已切到第三方 API 槽，可在下方自由填写中转地址、密钥与模型 ID', 'info')
+      }
+      if (typeof rerender === 'function') rerender()
+      else ctx.render()
+    }
+
+    return ui.section(
+      {
+        title: '双轨算力快速入口（置顶推荐）',
+        en: 'DUAL-TRACK COMPUTE · HEYANG + MAGPIE + BYOK',
+        icon: 'bolt',
+        desc: '置顶预置「禾杨算力（闲鱼 24h 自动发码）」与「本机 Magpie 免费号池」，同时完整保留第三方 API Key / 上游返佣槽；默认严守 allowPaidFallback=false 防静默扣费硬熔断。',
+      },
+      h(
+        'div.pk-dual-track-grid',
+        { 'data-dual-track': targetMode },
+        cards.map((c) => {
+          const active = isCardActive(c)
+          return h(
+            'div.pk-dual-track-card',
+            { class: { 'is-pinned': c.pinned, 'is-active': active }, 'data-track': c.track },
+            h(
+              'div.pk-dual-track-head',
+              null,
+              ui.strong(c.name),
+              ui.pill(active ? '当前选中' : c.badge, active ? 'ok' : c.tone, { dot: active || c.pinned }),
+            ),
+            h('div.pk-dual-track-url', null, c.baseUrl),
+            h('p.pk-dual-track-hint', null, c.purchaseHint),
+            ui.row([
+              ui.btn(c.btnLabel, () => applyTrack(c), {
+                size: 'sm',
+                kind: c.track === 'heyang' ? 'primary' : 'secondary',
+                key: `dual-track-${targetMode}-${c.track}`,
+              }),
+            ]),
+          )
+        }),
+      ),
+    )
+  }
+
   /* ---- render: tab · 文本大模型 */
   function renderLlm(ctx) {
     const cfg = ctx.data.llmConfig || {}
@@ -1091,6 +1242,7 @@
           ? ui.note(`${cfg.sourceLabel || '已配置'} · 模型 ${cfg.model || '—'} · 协议 ${protoLabel(cfg.detectedProtocol || cfg.format)}`, { level: 'ok', title: '大模型已就绪' })
           : ui.note('导演策划、分镜编码、AI 润色与云端提示词助手都靠它。选一种接入方式填好，先「测试连接」，再「保存并生效」。也可以不配置，把创作模式切到「本地极速草稿」零配置出片。', { level: 'warn', title: '还没有可用的大模型' }),
     )
+    out.push(renderDualTrackComputeSection(ctx, 'llm', rerender))
     out.push(
       ui.section(
         { title: '接入方式', en: 'SOURCE', icon: 'link' },
@@ -1851,7 +2003,8 @@
       actBtn(ctx, 'cloud-save', '保存云端接口配置', () => saveCloudCfg(ctx), { kind: 'primary', icon: 'save', busyText: '保存中…' }),
     ])
     return [
-      ui.note(`已配置 ${configured} / 3 个类别。全部为可选功能：用你自己的密钥（BYOK）按服务商价格计费，不配置也不影响本地出片。`, { level: configured ? 'ok' : 'info', title: '云端生图 / 生视频 / 音乐' }),
+      ui.note(`已配置 ${configured} / 3 个类别。全部为可选功能：置顶支持禾杨算力（闲鱼 24h 自动发码）与本机 Magpie 免费号池，同时完整保留第三方 BYOK 密钥与上游返佣槽。`, { level: configured ? 'ok' : 'info', title: '云端生图 / 生视频 / 音乐 · 双轨算力' }),
+      renderDualTrackComputeSection(ctx, 'cloud'),
       ui.tabs({
         value: cat,
         items: CLOUD_CATS.map((c) => ({ value: c.value, label: c.label, icon: c.icon, badge: (cm[c.value] || {}).hasApiKey ? '✓' : '' })),

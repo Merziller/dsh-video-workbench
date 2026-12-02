@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=1080, initial-scale=1.0" />
-  <title>DSH Video Workbench：双引擎全链路，开源即开拍</title>
+  <title>DSH Video Workbench｜一行代码，万帧成片</title>
   <style>
     @font-face {
   font-family: 'Noto Sans SC';
@@ -21,13 +21,13 @@
 }
 
     :root {
-      --bg: #050608;
-      --surface: #10141E;
-      --text: #F1F5F9;
-      --sub: #94A3B8;
-      --accent: #2F7BFF;
-      --accent2: #7DB2FF;
-      --gold: #F5B92E;
+      --bg: #07080B;
+      --surface: #14161D;
+      --text: #FAFAFA;
+      --sub: #D4D4D8;
+      --accent: #F59E0B;
+      --accent2: #FB7185;
+      --gold: #FBBF24;
       --font-sans: 'Noto Sans SC', 'Source Han Sans SC', 'PingFang SC', 'HarmonyOS Sans SC', sans-serif;
       --font-mono: 'JetBrains Mono', 'Cascadia Mono', 'Liberation Mono', ui-monospace, monospace;
     }
@@ -53,7 +53,7 @@
     .layer { position: absolute; inset: 0; pointer-events: none; }
     canvas.layer { width: 100%; height: 100%; }
 
-    #scene-slots { position: absolute; inset: 0; overflow: hidden; }
+    #scene-slots { position: absolute; inset: 0; overflow: hidden; transform-origin: left center; }
     .k-scene { position: absolute; inset: 0; overflow: hidden; display: none; }
     .k-scene.active { display: block; }
 
@@ -115,7 +115,7 @@
     /* Split Stage & Showcase Frames */
     .k-split-grid {
       position: relative; z-index: 4; width: 100%; height: 100%;
-      padding: 82px 105px 494px; display: flex; align-items: center; justify-content: space-between; gap: 52px;
+      padding: 82px 105px 520px; display: flex; align-items: center; justify-content: space-between; gap: 52px;
     }
     .k-split-grid.k-reverse { flex-direction: row-reverse; }
     .k-left-col {
@@ -127,7 +127,7 @@
 
     .k-center-stage {
       position: relative; z-index: 4; width: 100%; height: 100%;
-      padding: 84px 115px 494px; display: flex; flex-direction: column; align-items: center; justify-content: center;
+      padding: 84px 115px 520px; display: flex; flex-direction: column; align-items: center; justify-content: center;
       text-align: center; gap: 24px;
     }
 
@@ -146,9 +146,10 @@
     .k-headline-md { font-size: 76px; }
     .k-headline-sm { font-size: 62px; }
     .k-line-row { display: block; }
+    .k-word { display: inline-block; white-space: nowrap; }
     .k-ch {
       display: inline-block;
-      background: linear-gradient(180deg,#FFFFFF 0%,#E2E8F0 52%,#94A3B8 100%); -webkit-background-clip: text; background-clip: text;
+      background: linear-gradient(180deg,#FFFFFF 0%,#F3F4F6 50%,#B8BEC9 100%); -webkit-background-clip: text; background-clip: text;
       -webkit-text-fill-color: transparent;
       filter: drop-shadow(0 6px 0 rgba(0,0,0,0.48)) drop-shadow(0 16px 26px rgba(0,0,0,0.55));
     }
@@ -253,8 +254,12 @@
       background: linear-gradient(180deg, rgba(5,6,8,0.08) 0%, rgba(5,6,8,0.22) 48%, rgba(5,6,8,0.92) 100%);
     }
     .k-mosaic-overlay {
-      position: absolute; left: 96px; right: 96px; bottom: 500px; z-index: 6;
+      position: absolute; left: 96px; right: auto; max-width: calc(100% - 192px); bottom: 528px; z-index: 6;
       display: flex; align-items: flex-end; gap: 34px;
+      padding: 18px 32px 20px 20px; border-radius: 20px;
+      background: linear-gradient(100deg, rgba(5,7,11,0.92) 0%, rgba(5,7,11,0.78) 100%);
+      border: 1px solid rgba(255,255,255,0.12); box-shadow: 0 20px 60px rgba(0,0,0,0.6);
+      backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
     }
     .k-counter-badge {
       display: flex; flex-direction: column; padding: 14px 24px; border-radius: 12px;
@@ -262,7 +267,7 @@
     }
     .k-cnt-num {
       font: 900 72px/1 var(--font-mono);
-      background: linear-gradient(180deg,#CFE1FF 0%,#4F95FF 55%,#1F5FE0 100%); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent;
+      background: linear-gradient(180deg,#FFE58A 0%,#F59E0B 55%,#B45309 100%); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent;
     }
     .k-cnt-unit { font: 700 16px var(--font-mono); color: var(--sub); letter-spacing: 3px; margin-top: 4px; }
 
@@ -320,12 +325,18 @@
       display: flex; justify-content: center; pointer-events: none; z-index: 25;
     }
     #sub-pill {
-      padding: 8px 26px; border-radius: 10px;
-      background: rgba(5,7,11,0.78);
-      border: 1px solid rgba(255,255,255,0.14);
-      font-family: var(--font-sans); font-size: 28px; font-weight: 700; line-height: 1.35;
-      color: #FFFFFF; max-width: 907px; text-align: center; white-space: normal;
-      text-shadow: 0 2px 8px rgba(0,0,0,0.92);
+      padding: 10px 30px; border-radius: 12px;
+      background: transparent;
+      border: none;
+      font-family: var(--font-serif, var(--font-sans));
+      font-size: 44px;
+      font-weight: 900; line-height: 1.28; letter-spacing: 0.04em;
+      color: #FFFDF7; max-width: 972px; text-align: center; white-space: normal;
+      -webkit-text-stroke: 1.4px rgba(0,0,0,0.86); paint-order: stroke fill;
+      text-shadow: 0 4px 12px rgba(0,0,0,0.98), 0 0 8px rgba(0,0,0,0.95);
+    }
+    #fx-strobe {
+      position: absolute; inset: 0; pointer-events: none; z-index: 22; opacity: 0; mix-blend-mode: screen;
     }
     #progress-line {
       position: absolute; left: 0; right: 0; bottom: 0; height: 3px;
@@ -336,7 +347,7 @@
       background: linear-gradient(90deg, var(--accent), var(--gold));
     }
     #ai-badge {
-      position: absolute; top: 173px; left: 54px; z-index: 28;
+      display: none; z-index: 28;
       padding: 6px 14px; border-radius: 999px;
       background: rgba(8,12,20,0.76); border: 1px solid rgba(255,255,255,0.18);
       font: 600 15px var(--font-sans); color: #E2E8F0; letter-spacing: 0.03em;
@@ -369,11 +380,11 @@
     /* Portrait Responsive Adaptation (1080x1920) */
     .k-split-grid, .k-split-grid.k-reverse {
       flex-direction: column; justify-content: center; gap: 28px;
-      padding: 173px 173px 502px 54px;
+      padding: 173px 173px 520px 54px;
     }
     .k-left-col { width: 100%; align-items: center; text-align: center; }
     .k-right-col { width: 100%; }
-    .k-center-stage { padding: 173px 173px 502px 54px; gap: 22px; }
+    .k-center-stage { padding: 173px 173px 520px 54px; gap: 22px; }
     .k-headline { font-size: 58px; }
     .k-headline-lg { font-size: 66px; }
     .k-headline-md { font-size: 50px; }
@@ -385,7 +396,7 @@
       width: 950px; height: 998px;
       grid-template-columns: repeat(2, 1fr); grid-template-rows: repeat(3, 1fr); gap: 14px;
     }
-    .k-mosaic-overlay { left: 40px; right: 40px; bottom: 492px; flex-direction: column; align-items: flex-start; gap: 14px; }
+    .k-mosaic-overlay { left: 40px; right: 40px; max-width: none; bottom: 528px; flex-direction: column; align-items: flex-start; gap: 14px; }
     .k-cnt-num { font-size: 52px; }
     .k-compare-row { flex-direction: column; gap: 20px; }
     .k-cmp-card { max-width: 100%; width: 100%; padding: 28px 24px; }
@@ -400,7 +411,7 @@
     /* Product Showcase Windows, Focus Camera, Fan Opener, Workflow, A/B Wipe, Dashboard & Trio */
     .k-app-stage {
       position: absolute; inset: 0; z-index: 4;
-      padding: 86px 68px 490px;
+      padding: 86px 68px 520px;
       display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px;
     }
     .k-fan-stage { gap: 18px; }
@@ -537,6 +548,61 @@
       flex: 1; height: 88%; display: flex; flex-direction: column; border-radius: 16px; overflow: hidden;
       background: #0B1514; border: 1.5px solid rgba(255,255,255,0.16); box-shadow: 0 22px 52px rgba(0,0,0,0.62);
     }
+    /* Dynamic SVG Architecture & HUD Telemetry Dashboard (Opus 5.5 Vibecoding) */
+    .k-arch-panel {
+      width: 100%; height: 100%; max-height: 560px; display: flex; flex-direction: column;
+      border-radius: 18px; overflow: hidden; background: rgba(7,12,22,0.92);
+      border: 1.5px solid color-mix(in srgb, var(--accent) 48%, transparent);
+      box-shadow: 0 28px 72px rgba(0,0,0,0.72);
+    }
+    .k-arch-body { flex: 1; position: relative; min-height: 0; display: flex; align-items: center; justify-content: center; padding: 16px; }
+    .k-arch-svg { width: 100%; height: 100%; display: block; overflow: visible; }
+    .k-hud-dashboard {
+      width: 100%; height: 100%; max-height: 560px; display: flex; gap: 24px; align-items: stretch;
+    }
+    .k-hud-code-card {
+      flex: 1.08; display: flex; flex-direction: column; border-radius: 18px; overflow: hidden;
+      background: rgba(6,10,19,0.94); border: 1.5px solid color-mix(in srgb, var(--accent) 44%, transparent);
+      box-shadow: 0 26px 68px rgba(0,0,0,0.72);
+    }
+    .k-hud-code-body {
+      flex: 1; padding: 22px 24px; display: flex; flex-direction: column; justify-content: center; gap: 12px;
+      font: 700 15px/1.45 var(--font-mono); color: #E2E8F0;
+    }
+    .k-hud-code-line {
+      display: flex; align-items: center; gap: 14px; padding: 8px 12px; border-radius: 8px;
+      background: rgba(15,23,42,0.65); border-left: 3px solid var(--accent);
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .k-hud-code-line:nth-child(even) { border-left-color: var(--gold); }
+    .k-ln-num { color: var(--gold); font-weight: 800; opacity: 0.85; }
+    .k-hud-code-foot {
+      padding: 10px 20px; background: rgba(12,20,34,0.95); border-top: 1px solid rgba(255,255,255,0.08);
+      display: flex; justify-content: space-between; font: 800 12px var(--font-mono); color: var(--accent);
+    }
+    .k-hud-telemetry-col {
+      flex: 1; display: flex; flex-direction: column; gap: 20px; min-width: 0;
+    }
+    .k-hud-rings-row {
+      display: flex; gap: 16px; flex: 1; min-height: 0;
+    }
+    .k-hud-ring-card {
+      flex: 1; border-radius: 16px; padding: 14px; background: rgba(8,14,26,0.92);
+      border: 1.5px solid rgba(255,255,255,0.14); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
+      box-shadow: 0 18px 44px rgba(0,0,0,0.55);
+    }
+    .k-hud-ring-svg { width: 88px; height: 88px; }
+    .k-hud-ring-info { text-align: center; }
+    .k-hud-ring-val { font: 900 26px/1.1 var(--font-mono); color: #F8FAFC; }
+    .k-hud-ring-lbl { font: 700 13px var(--font-sans); color: var(--sub); margin-top: 2px; }
+    .k-hud-wave-card {
+      flex: 1.05; border-radius: 16px; padding: 16px 20px; background: rgba(8,14,26,0.92);
+      border: 1.5px solid color-mix(in srgb, var(--gold) 38%, transparent); display: flex; flex-direction: column; justify-content: space-between;
+      box-shadow: 0 18px 44px rgba(0,0,0,0.55);
+    }
+    .k-hud-wave-head { display: flex; justify-content: space-between; align-items: center; font: 800 12px var(--font-mono); color: var(--sub); }
+    .k-hud-wave-head em { font-style: normal; color: var(--gold); }
+    .k-hud-wave-svg { width: 100%; height: 105px; display: block; overflow: visible; }
     #workflow-hud {
       position: absolute; top: 77px; left: 50%; transform: translateX(-50%);
       display: none; align-items: center; gap: 8px; padding: 6px 16px; border-radius: 999px;
@@ -567,6 +633,7 @@
     <div id="glc" class="layer"></div>
     <canvas id="trc" class="layer" width="1080" height="1920"></canvas>
     <div id="flash" class="layer"></div>
+    <div id="fx-strobe" class="layer"></div>
     <div id="chrome-hud" class="layer">
       <div id="c-tl" class="k-corner"></div>
       <div id="c-tr" class="k-corner"></div>
@@ -576,527 +643,312 @@
     <div id="ai-badge">AI 辅助创作</div>
     <div id="workflow-hud"></div>
     <div id="avatar-overlay-wrap"><video id="avatar-overlay-video" muted playsinline preload="auto"></video></div>
-    <div id="end-notice-wrap"><div id="end-notice">本视频由 DeepSeek Harness 创作：AI 大模型编码驱动视觉合成 · AI 编程合成配乐 + IndexTTS-2.5 语音合成</div></div>
+    <div id="end-notice-wrap"><div id="end-notice">本视频由 DSH Video Workbench (by Merziller) 创作：AI 大模型编码驱动视觉合成 · AI 编程合成配乐 · 纯音乐节拍卡点</div></div>
     <div id="sub-wrap"><div id="sub-pill"></div></div>
     <div id="progress-line"><div id="progress-fill"></div></div>
   </div>
 
-  <template class="scene-template" data-scene-id="scene-01" data-layout="card-fan-opener"><div class="k-scene" data-scene-idx="0">
-      <div class="k-app-stage k-fan-stage">
-        <div class="k-fan-arc"><div class="k-fan-card" data-fi="0" data-total="7"><img class="k-media-el k-extra-media k-extra-0" src="assets/images/image-ui-01-warroom-052c.png" alt="" data-motion="zoom-in"></div><div class="k-fan-card" data-fi="1" data-total="7"><img class="k-media-el k-extra-media k-extra-1" src="assets/images/image-ui-02-llm-modal-208a.png" alt="" data-motion="zoom-in"></div><div class="k-fan-card" data-fi="2" data-total="7"><img class="k-media-el k-extra-media k-extra-2" src="assets/images/image-ui-03-studio-assets-7b34.png" alt="" data-motion="zoom-in"></div><div class="k-fan-card" data-fi="3" data-total="7"><img class="k-media-el k-extra-media k-extra-3" src="assets/images/image-ui-04-studio-settings-b1ef.png" alt="" data-motion="zoom-in"></div><div class="k-fan-card" data-fi="4" data-total="7"><img class="k-media-el k-extra-media k-extra-4" src="assets/images/image-ui-05-studio-timeline-9f84.png" alt="" data-motion="zoom-in"></div><div class="k-fan-card" data-fi="5" data-total="7"><img class="k-media-el k-extra-media k-extra-5" src="assets/images/image-ui-06-voice-catalog-e920.png" alt="" data-motion="zoom-in"></div><div class="k-fan-card" data-fi="6" data-total="7"><img class="k-media-el k-extra-media k-extra-6" src="assets/images/image-ui-07-task-monitor-a10a.png" alt="" data-motion="zoom-in"></div></div>
-        <div class="k-fan-badge">
-          <span class="k-dot"></span>
-          <span>科技前沿</span>
-        </div>
-        <div class="k-headline k-headline-lg"><div class="k-line-row"><span class="k-ch">别</span><span class="k-ch">再</span><span class="k-ch">把</span><span class="k-ch">时</span><span class="k-ch">间</span><span class="k-ch">耗</span><span class="k-ch">在</span><span class="k-ch">拼</span><span class="k-ch">工</span><span class="k-ch">具</span></div></div>
-        <div class="k-pills-row"><div class="k-pill"><span>◆</span>面向 DeepSeek Harness</div><div class="k-pill"><span>◆</span>AI 双引擎全链路</div></div>
+  <template class="scene-template" data-scene-id="scene-01" data-layout="freeform-stage"><div class="k-scene" data-scene-idx="0">
+      <div class="k-bg-procedural"></div>
+      <div class="k-dark-veil-soft"></div>
+      <div class="k-center-stage">
+        <div class="k-eyebrow"><span class="k-dot"></span><span>01 / 24 · 电影大片</span></div>
+        <div class="k-headline k-headline-lg k-glitch-target"><div class="k-line-row"><span class="k-ch">开</span><span class="k-ch">卷</span></div></div>
+        <div class="k-pills-row"></div>
       </div></div></template>
   <template class="scene-template" data-scene-id="scene-02" data-layout="app-focus-shot"><div class="k-scene" data-scene-idx="1">
         <div class="k-app-stage k-app-wide">
           <div class="k-app-head">
             <div class="k-app-head-l">
               <span class="k-tag-chip">第 2 幕</span>
-              <span class="k-app-head-title">四位智能体，全流程协同</span>
+              <span class="k-app-head-title">接令</span>
             </div>
-            <span class="k-app-head-sub">4-Agent 自动协同 · 实时声轨 · 1080P 一键出片</span>
+            <span class="k-app-head-sub">策划导演 → 素材剪辑 → 配音混音 → 动效质检导出</span>
           </div>
           <div class="k-app-win-wrap">
-      <div class="k-app-win ">
+      <div class="k-app-win k-win-light">
         <div class="k-app-bar">
           <div class="k-app-dots"><i></i><i></i><i></i></div>
           
-          <span class="k-app-title">【重磅开源宣发短视频】全流程介绍面向 DeepSeek Harness (DSH) 的开源 AI 双引擎全链路视频制作插件工作台 DSH Video Workbench（MIT 协议免费可商用）：从 4-Agent 作战大屏、23 个 Cordis 工具插件、OpenAI/Anthropic/Gemini/Responses 4协议接入与3轮tsc自动修复、分批AI手写Remotion TSX与HTML5 CDP双引擎逐帧渲染、90~140 BPM音乐鼓点与0.5拍疾速卡点、IndexTTS-2.5 204+音色与3步克隆实验室、Alpha透明通道数字人、FFmpeg侧链闪避混音、EBU R128响度与抖音防遮挡安全区预检到一键Publish Pack导出；全片节奏高燃密实（每镜2.0~3.2秒），所有含截图镜必须完整展示实机界面，纯代码镜用高燃动态 SVG 图表与粒子演绎，并在片尾最后一幕将开源号召保持在同一句完整旁白内（“GitHub 开源仓库 Merziller 斜杠 dsh-video-workbench，点亮 Star 立即免费上手！”），同时屏幕大字高亮完整仓库地址 https://github.com/Merziller/dsh-video-workbench ！</span>
+          <span class="k-app-title">AI 作战大屏</span>
           <span class="k-app-kicker">第 2 幕</span>
         </div>
         <div class="k-app-view">
-          <div class="k-cam-stage" data-nw="2880" data-nh="1840"><img class="k-media-el k-primary-media" src="assets/edited/image-ui-01-warroom-052c-edited.png" alt="" data-motion="hold"></div>
+          <div class="k-cam-stage" data-nw="2880" data-nh="1840"><img class="k-media-el k-primary-media" src="assets/edited/image-ui-01-warroom-052c-edited.png" alt="" data-motion="zoom-out"></div>
         </div>
       </div>
       </div>
         </div></div></template>
-  <template class="scene-template" data-scene-id="scene-03" data-layout="radial-climax"><div class="k-scene" data-scene-idx="2">
+  <template class="scene-template" data-scene-id="scene-03" data-layout="freeform-stage"><div class="k-scene" data-scene-idx="2">
       <div class="k-bg-procedural"></div>
       <div class="k-dark-veil-soft"></div>
-      <div class="k-center-stage k-climax-stage">
-        <div class="k-eyebrow"><span class="k-dot"></span><span>第 3 幕</span></div>
-        <div class="k-headline k-headline-lg"><div class="k-line-row"><span class="k-ch">二</span><span class="k-ch">十</span><span class="k-ch">三</span><span class="k-ch">个</span><span class="k-ch">工</span><span class="k-ch">具</span></div><div class="k-line-row"><span class="k-ch">组</span><span class="k-ch">成</span><span class="k-ch">制</span><span class="k-ch">作</span><span class="k-ch">网</span><span class="k-ch">络</span></div></div>
-        <div class="k-glow-bar"></div>
-        <div class="k-stamp-seal">23 个 Cordis 工具插件</div>
+      <div class="k-center-stage">
+        <div class="k-eyebrow"><span class="k-dot"></span><span>03 / 24 · 第 3 幕</span></div>
+        <div class="k-headline k-headline-lg k-glitch-target"><div class="k-line-row"><span class="k-ch">点</span><span class="k-ch">兵</span></div></div>
+        <div class="k-pills-row"><div class="k-pill"><span>◆</span>23 个 Cordis 工具插件</div><div class="k-pill"><span>◆</span>视频制作模式 Preset</div></div>
       </div></div></template>
   <template class="scene-template" data-scene-id="scene-04" data-layout="app-focus-shot"><div class="k-scene" data-scene-idx="3">
         <div class="k-app-stage k-app-wide">
           <div class="k-app-head">
             <div class="k-app-head-l">
               <span class="k-tag-chip">第 4 幕</span>
-              <span class="k-app-head-title">四大协议，一次接入</span>
+              <span class="k-app-head-title">通关</span>
             </div>
-            <span class="k-app-head-sub">OpenAI Chat / Responses · Anthropic Messages · Gemini Native</span>
+            <span class="k-app-head-sub">OpenAI Chat · OpenAI Responses · Anthropic Messages · Gemini Generate</span>
           </div>
           <div class="k-app-win-wrap">
-      <div class="k-app-win ">
+      <div class="k-app-win k-win-light">
         <div class="k-app-bar">
           <div class="k-app-dots"><i></i><i></i><i></i></div>
           
-          <span class="k-app-title">四大协议，一次接入</span>
+          <span class="k-app-title">AI 大模型接入中心</span>
           <span class="k-app-kicker">第 4 幕</span>
         </div>
         <div class="k-app-view">
-          <div class="k-cam-stage" data-nw="2880" data-nh="1840"><img class="k-media-el k-primary-media" src="assets/edited/image-ui-02-llm-modal-208a-edited.png" alt="" data-motion="hold"></div>
+          <div class="k-cam-stage" data-nw="2880" data-nh="1840"><img class="k-media-el k-primary-media" src="assets/edited/image-ui-02-llm-modal-208a-edited.png" alt="" data-motion="pan-right"></div>
         </div>
       </div>
       </div>
         </div></div></template>
-  <template class="scene-template" data-scene-id="scene-05" data-layout="workflow-steps"><div class="k-scene" data-scene-idx="4">
-      <div class="k-app-stage k-wf-stage">
-        <div class="k-wf-head">
-          <div class="k-eyebrow"><span class="k-dot"></span><span>第 5 幕</span></div>
-          <div class="k-headline k-headline-sm"><div class="k-line-row"><span class="k-ch">生</span><span class="k-ch">成</span><span class="k-ch">之</span><span class="k-ch">后</span><span class="k-ch">，</span><span class="k-ch">还</span><span class="k-ch">要</span><span class="k-ch">编</span><span class="k-ch">译</span><span class="k-ch">修</span><span class="k-ch">错</span></div></div>
+  <template class="scene-template" data-scene-id="scene-05" data-layout="app-focus-shot"><div class="k-scene" data-scene-idx="4">
+        <div class="k-app-stage k-app-wide">
+          <div class="k-app-head">
+            <div class="k-app-head-l">
+              <span class="k-tag-chip">第 5 幕</span>
+              <span class="k-app-head-title">收材</span>
+            </div>
+            <span class="k-app-head-sub">整文件夹批量导入 · 提词自拍 · .motion 模板</span>
+          </div>
+          <div class="k-app-win-wrap">
+      <div class="k-app-win k-win-light">
+        <div class="k-app-bar">
+          <div class="k-app-dots"><i></i><i></i><i></i></div>
+          
+          <span class="k-app-title">素材与提词</span>
+          <span class="k-app-kicker">第 5 幕</span>
         </div>
-        <div class="k-wf-row">
-      <div class="k-wf-card" data-wi="0">
-        <div class="k-wf-top"><span>01</span><i class="k-wf-dot"></i></div>
-        <div class="k-wf-media"></div>
-        <div class="k-wf-info">
-          <div class="k-wf-title">tsc --noEmit</div>
-          <div class="k-wf-desc">Step 1</div>
-        </div>
-      </div>
-      <div class="k-wf-card" data-wi="1">
-        <div class="k-wf-top"><span>02</span><i class="k-wf-dot"></i></div>
-        <div class="k-wf-media"></div>
-        <div class="k-wf-info">
-          <div class="k-wf-title">编译与沙箱检查</div>
-          <div class="k-wf-desc">Step 2</div>
+        <div class="k-app-view">
+          <div class="k-cam-stage" data-nw="2880" data-nh="1840"><img class="k-media-el k-primary-media" src="assets/edited/image-ui-03-studio-assets-7b34-edited.png" alt="" data-motion="zoom-in"></div>
         </div>
       </div>
-      <div class="k-wf-card" data-wi="2">
-        <div class="k-wf-top"><span>03</span><i class="k-wf-dot"></i></div>
-        <div class="k-wf-media"></div>
-        <div class="k-wf-info">
-          <div class="k-wf-title">最多 3 轮自动修复</div>
-          <div class="k-wf-desc">Step 3</div>
-        </div>
-      </div></div>
-      </div></div></template>
-  <template class="scene-template" data-scene-id="scene-06" data-layout="workflow-steps"><div class="k-scene" data-scene-idx="5">
-      <div class="k-app-stage k-wf-stage">
-        <div class="k-wf-head">
-          <div class="k-eyebrow"><span class="k-dot"></span><span>第 6 幕</span></div>
-          <div class="k-headline k-headline-sm"><div class="k-line-row"><span class="k-ch">素</span><span class="k-ch">材</span><span class="k-ch">、</span><span class="k-ch">提</span><span class="k-ch">词</span><span class="k-ch">、</span></div><div class="k-line-row"><span class="k-ch">自</span><span class="k-ch">拍</span><span class="k-ch">一</span><span class="k-ch">次</span><span class="k-ch">就</span><span class="k-ch">位</span></div></div>
-        </div>
-        <div class="k-wf-row">
-      <div class="k-wf-card" data-wi="0">
-        <div class="k-wf-top"><span>01</span><i class="k-wf-dot"></i></div>
-        <div class="k-wf-media"><img class="k-media-el k-extra-media k-extra-0" src="assets/edited/image-ui-03-studio-assets-7b34-edited.png" alt="" data-motion="zoom-in"></div>
-        <div class="k-wf-info">
-          <div class="k-wf-title">本地批量扫描 / 百兆直传</div>
-          <div class="k-wf-desc">Step 1</div>
-        </div>
       </div>
-      <div class="k-wf-card" data-wi="1">
-        <div class="k-wf-top"><span>02</span><i class="k-wf-dot"></i></div>
-        <div class="k-wf-media"><img class="k-media-el k-extra-media k-extra-1" src="assets/edited/image-ui-03-studio-assets-7b34-edited.png" alt="" data-motion="zoom-in"></div>
-        <div class="k-wf-info">
-          <div class="k-wf-title">可调速防镜像提词录播</div>
-          <div class="k-wf-desc">Step 2</div>
-        </div>
-      </div>
-      <div class="k-wf-card" data-wi="2">
-        <div class="k-wf-top"><span>03</span><i class="k-wf-dot"></i></div>
-        <div class="k-wf-media"><img class="k-media-el k-extra-media k-extra-2" src="assets/edited/image-ui-03-studio-assets-7b34-edited.png" alt="" data-motion="zoom-in"></div>
-        <div class="k-wf-info">
-          <div class="k-wf-title">隔离式 .motion 导入</div>
-          <div class="k-wf-desc">Step 3</div>
-        </div>
-      </div></div>
-      </div></div></template>
-  <template class="scene-template" data-scene-id="scene-07" data-layout="compare-dual"><div class="k-scene" data-scene-idx="6">
+        </div></div></template>
+  <template class="scene-template" data-scene-id="scene-06" data-layout="freeform-stage"><div class="k-scene" data-scene-idx="5">
       <div class="k-bg-procedural"></div>
-      <div class="k-dark-veil"></div>
+      <div class="k-dark-veil-soft"></div>
       <div class="k-center-stage">
-        <div class="k-eyebrow"><span class="k-dot"></span><span>07 / 22 · 第 7 幕</span></div>
-        <div class="k-headline k-headline-md"><div class="k-line-row"><span class="k-ch">双</span><span class="k-ch">引</span><span class="k-ch">擎</span><span class="k-ch">，</span><span class="k-ch">不</span><span class="k-ch">是</span><span class="k-ch">双</span><span class="k-ch">份</span><span class="k-ch">录</span><span class="k-ch">像</span></div></div>
-        <div class="k-compare-row">
-          <div class="k-cmp-card k-cmp-a">
-            <div class="k-cmp-tag">A · 传统方案</div>
-            <div class="k-cmp-val">第 7 幕</div>
-          </div>
-          <div class="k-cmp-bridge"><i></i></div>
-          <div class="k-cmp-card k-cmp-b">
-            <div class="k-cmp-tag k-cmp-gold">B · 智能重构</div>
-            <div class="k-cmp-val">声画同步</div>
-          </div>
-        </div>
+        <div class="k-eyebrow"><span class="k-dot"></span><span>06 / 24 · 第 6 幕</span></div>
+        <div class="k-headline k-headline-lg k-glitch-target"><div class="k-line-row"><span class="k-ch">起</span><span class="k-ch">稿</span></div></div>
+        <div class="k-pills-row"><div class="k-pill"><span>◆</span>分批生成 React TSX</div><div class="k-pill"><span>◆</span>逐镜手写 SVG</div></div>
       </div></div></template>
-  <template class="scene-template" data-scene-id="scene-08" data-layout="workflow-steps"><div class="k-scene" data-scene-idx="7">
-      <div class="k-app-stage k-wf-stage">
-        <div class="k-wf-head">
-          <div class="k-eyebrow"><span class="k-dot"></span><span>第 8 幕</span></div>
-          <div class="k-headline k-headline-sm"><div class="k-line-row"><span class="k-ch">逐</span><span class="k-ch">镜</span><span class="k-ch">手</span><span class="k-ch">写</span><span class="k-ch">，</span><span class="k-ch">不</span><span class="k-ch">是</span><span class="k-ch">套</span><span class="k-ch">壳</span><span class="k-ch">模</span><span class="k-ch">板</span></div></div>
-        </div>
-        <div class="k-wf-row">
-      <div class="k-wf-card" data-wi="0">
-        <div class="k-wf-top"><span>01</span><i class="k-wf-dot"></i></div>
-        <div class="k-wf-media"></div>
-        <div class="k-wf-info">
-          <div class="k-wf-title">按批次调用大模型</div>
-          <div class="k-wf-desc">Step 1</div>
-        </div>
-      </div>
-      <div class="k-wf-card" data-wi="1">
-        <div class="k-wf-top"><span>02</span><i class="k-wf-dot"></i></div>
-        <div class="k-wf-media"></div>
-        <div class="k-wf-info">
-          <div class="k-wf-title">逐镜手写 Remotion TSX</div>
-          <div class="k-wf-desc">Step 2</div>
-        </div>
-      </div>
-      <div class="k-wf-card" data-wi="2">
-        <div class="k-wf-top"><span>03</span><i class="k-wf-dot"></i></div>
-        <div class="k-wf-media"></div>
-        <div class="k-wf-info">
-          <div class="k-wf-title">SVG / UI 动画</div>
-          <div class="k-wf-desc">Step 3</div>
-        </div>
-      </div></div>
-      </div></div></template>
-  <template class="scene-template" data-scene-id="scene-09" data-layout="narrative-diorama"><div class="k-scene" data-scene-idx="8">
-      <div style="position:absolute;inset:0;background:radial-gradient(circle at 50% 48%, rgba(245,158,11,0.38), rgba(110,20,16,0.55) 45%, #070406 90%);"></div>
-      <svg viewBox="0 0 1920 1080" preserveAspectRatio="xMidYMid slice" style="position:absolute;inset:0;width:100%;height:100%;opacity:0.9;">
-        <circle cx="960" cy="520" r="128" fill="#FFF7DF" opacity="0.92" />
-        <path d="M-20,780 L280,620 L620,695 L980,580 L1340,680 L1690,610 L1940,740 L1940,1080 L-20,1080 Z" fill="#180B08" />
-      </svg>
-      
-      
+  <template class="scene-template" data-scene-id="scene-07" data-layout="freeform-stage"><div class="k-scene" data-scene-idx="6">
+      <div class="k-bg-procedural"></div>
+      <div class="k-dark-veil-soft"></div>
       <div class="k-center-stage">
-        <div class="k-eyebrow"><span class="k-dot"></span><span>09 / 22 · 浏览器引擎，同样逐帧可控</span></div>
-        <div class="k-headline k-headline-lg"><div class="k-line-row"><span class="k-ch">浏</span><span class="k-ch">览</span><span class="k-ch">器</span><span class="k-ch">引</span><span class="k-ch">擎</span><span class="k-ch">，</span></div><div class="k-line-row"><span class="k-ch">同</span><span class="k-ch">样</span><span class="k-ch">逐</span><span class="k-ch">帧</span><span class="k-ch">可</span><span class="k-ch">控</span></div></div>
-        <div class="k-pills-row"><div class="k-pill"><span>◆</span>Chromium CDP WebSocket</div><div class="k-pill"><span>◆</span>逐帧抓取</div><div class="k-pill"><span>◆</span>分段缓存</div></div>
+        <div class="k-eyebrow"><span class="k-dot"></span><span>07 / 24 · 第 7 幕</span></div>
+        <div class="k-headline k-headline-lg k-glitch-target"><div class="k-line-row"><span class="k-ch">校</span><span class="k-ch">简</span></div></div>
+        <div class="k-pills-row"><div class="k-pill"><span>◆</span>tsc --noEmit</div><div class="k-pill"><span>◆</span>最多 3 轮自动修复</div></div>
       </div></div></template>
-  <template class="scene-template" data-scene-id="scene-10" data-layout="app-focus-shot"><div class="k-scene" data-scene-idx="9">
+  <template class="scene-template" data-scene-id="scene-08" data-layout="freeform-stage"><div class="k-scene" data-scene-idx="7">
+      <div class="k-bg-procedural"></div>
+      <div class="k-dark-veil-soft"></div>
+      <div class="k-center-stage">
+        <div class="k-eyebrow"><span class="k-dot"></span><span>08 / 24 · 第 8 幕</span></div>
+        <div class="k-headline k-headline-lg k-glitch-target"><div class="k-line-row"><span class="k-ch">双</span><span class="k-ch">辙</span></div></div>
+        <div class="k-pills-row"><div class="k-pill"><span>◆</span>Remotion 4.x · React TSX</div><div class="k-pill"><span>◆</span>HTML5 · GSAP · Canvas</div></div>
+      </div></div></template>
+  <template class="scene-template" data-scene-id="scene-09" data-layout="freeform-stage"><div class="k-scene" data-scene-idx="8">
+      <div class="k-bg-procedural"></div>
+      <div class="k-dark-veil-soft"></div>
+      <div class="k-center-stage">
+        <div class="k-eyebrow"><span class="k-dot"></span><span>09 / 24 · 第 9 幕</span></div>
+        <div class="k-headline k-headline-lg k-glitch-target"><div class="k-line-row"><span class="k-ch">截</span><span class="k-ch">帧</span></div></div>
+        <div class="k-pills-row"><div class="k-pill"><span>◆</span>CDP WebSocket 逐帧抓取</div></div>
+      </div></div></template>
+  <template class="scene-template" data-scene-id="scene-10" data-layout="freeform-stage"><div class="k-scene" data-scene-idx="9">
+      <div class="k-bg-procedural"></div>
+      <div class="k-dark-veil-soft"></div>
+      <div class="k-center-stage">
+        <div class="k-eyebrow"><span class="k-dot"></span><span>10 / 24 · 第 10 幕</span></div>
+        <div class="k-headline k-headline-lg k-glitch-target"><div class="k-line-row"><span class="k-ch">落</span><span class="k-ch">栈</span></div></div>
+        <div class="k-pills-row"><div class="k-pill"><span>◆</span>分段缓存</div></div>
+      </div></div></template>
+  <template class="scene-template" data-scene-id="scene-11" data-layout="app-focus-shot"><div class="k-scene" data-scene-idx="10">
         <div class="k-app-stage k-app-wide">
           <div class="k-app-head">
             <div class="k-app-head-l">
-              <span class="k-tag-chip">第 10 幕</span>
-              <span class="k-app-head-title">配乐与风格，不止一个选项</span>
+              <span class="k-tag-chip">第 11 幕</span>
+              <span class="k-app-head-title">定调</span>
             </div>
-            <span class="k-app-head-sub">3 种配乐引擎 / 6 套配色 · AI 代码 48kHz 作曲 · 配音 / 踩拍 / 纯音乐 MV</span>
+            <span class="k-app-head-sub">48 kHz 代码作曲 · 上传音乐解析节拍 · TTS 氛围音景</span>
           </div>
           <div class="k-app-win-wrap">
-      <div class="k-app-win ">
+      <div class="k-app-win k-win-light">
         <div class="k-app-bar">
           <div class="k-app-dots"><i></i><i></i><i></i></div>
           
-          <span class="k-app-title">配乐与风格，不止一个选项</span>
-          <span class="k-app-kicker">第 10 幕</span>
+          <span class="k-app-title">导演与配乐设置</span>
+          <span class="k-app-kicker">第 11 幕</span>
         </div>
         <div class="k-app-view">
-          <div class="k-cam-stage" data-nw="2880" data-nh="1840"><img class="k-media-el k-primary-media" src="assets/edited/image-ui-04-studio-settings-b1ef-edited.png" alt="" data-motion="hold"></div>
+          <div class="k-cam-stage" data-nw="2880" data-nh="1840"><img class="k-media-el k-primary-media" src="assets/edited/image-ui-04-studio-settings-b1ef-edited.png" alt="" data-motion="zoom-in"></div>
         </div>
       </div>
       </div>
         </div></div></template>
-  <template class="scene-template" data-scene-id="scene-11" data-layout="metric-dashboard"><div class="k-scene" data-scene-idx="10">
-      <div class="k-app-stage k-dash-grid">
-        <div class="k-dash-left">
-          <div class="k-eyebrow"><span class="k-dot"></span><span>第 11 幕</span></div>
-          <div class="k-headline k-headline-sm k-headline-left"><div class="k-line-row"><span class="k-ch">半</span><span class="k-ch">拍</span><span class="k-ch">闪</span><span class="k-ch">切</span><span class="k-ch">，</span><span class="k-ch">鼓</span></div><div class="k-line-row"><span class="k-ch">点</span><span class="k-ch">就</span><span class="k-ch">是</span><span class="k-ch">剪</span><span class="k-ch">辑</span><span class="k-ch">线</span></div></div>
-          <div class="k-dash-panel">
-            <div class="k-dash-panel-top">
-              <span>步录制/上传个人声音克隆试听</span>
-              <em>0.5 拍极速闪切</em>
-            </div>
-            <div class="k-dash-num" data-target="264" data-suffix="+">0+</div>
-            <div class="k-dash-bar"><div class="k-dash-bar-fill"></div></div>
-            <div class="k-dash-cells"><span class="k-dash-cell" data-ci="0"></span><span class="k-dash-cell" data-ci="1"></span><span class="k-dash-cell" data-ci="2"></span><span class="k-dash-cell" data-ci="3"></span><span class="k-dash-cell" data-ci="4"></span><span class="k-dash-cell" data-ci="5"></span><span class="k-dash-cell" data-ci="6"></span><span class="k-dash-cell" data-ci="7"></span><span class="k-dash-cell" data-ci="8"></span><span class="k-dash-cell" data-ci="9"></span><span class="k-dash-cell" data-ci="10"></span><span class="k-dash-cell" data-ci="11"></span><span class="k-dash-cell" data-ci="12"></span><span class="k-dash-cell" data-ci="13"></span><span class="k-dash-cell" data-ci="14"></span><span class="k-dash-cell" data-ci="15"></span><span class="k-dash-cell" data-ci="16"></span><span class="k-dash-cell" data-ci="17"></span><span class="k-dash-cell" data-ci="18"></span><span class="k-dash-cell" data-ci="19"></span></div>
-          </div>
-        </div>
-        <div class="k-app-win-wrap k-dash-right">
-          <div class="k-app-win">
-            <div class="k-app-bar">
-              <div class="k-app-dots"><i></i><i></i><i></i></div>
-              
-              <span class="k-app-title">半拍闪切，鼓点就是剪辑线</span>
-              <span class="k-app-kicker">ENGINE</span>
-            </div>
-            <div class="k-app-view">
-              <div class="k-cam-stage" data-nw="0" data-nh="0"></div>
-            </div>
-          </div>
-        </div>
+  <template class="scene-template" data-scene-id="scene-12" data-layout="freeform-stage"><div class="k-scene" data-scene-idx="11">
+      <div class="k-bg-procedural"></div>
+      <div class="k-dark-veil-soft"></div>
+      <div class="k-center-stage">
+        <div class="k-eyebrow"><span class="k-dot"></span><span>12 / 24 · 第 12 幕</span></div>
+        <div class="k-headline k-headline-lg k-glitch-target"><div class="k-line-row"><span class="k-ch">留</span><span class="k-ch">影</span></div></div>
+        <div class="k-pills-row"><div class="k-pill"><span>◆</span>Alpha 通道 · WebM</div></div>
       </div></div></template>
-  <template class="scene-template" data-scene-id="scene-12" data-layout="app-focus-shot"><div class="k-scene" data-scene-idx="11">
+  <template class="scene-template" data-scene-id="scene-13" data-layout="freeform-stage"><div class="k-scene" data-scene-idx="12">
+      <div class="k-bg-procedural"></div>
+      <div class="k-dark-veil-soft"></div>
+      <div class="k-center-stage">
+        <div class="k-eyebrow"><span class="k-dot"></span><span>13 / 24 · 第 13 幕</span></div>
+        <div class="k-headline k-headline-lg k-glitch-target"><div class="k-line-row"><span class="k-ch">寻</span><span class="k-ch">拍</span></div></div>
+        <div class="k-pills-row"><div class="k-pill"><span>◆</span>90–140 BPM</div><div class="k-pill"><span>◆</span>本曲 118 BPM</div></div>
+      </div></div></template>
+  <template class="scene-template" data-scene-id="scene-14" data-layout="freeform-stage"><div class="k-scene" data-scene-idx="13">
+      <div class="k-bg-procedural"></div>
+      <div class="k-dark-veil-soft"></div>
+      <div class="k-center-stage">
+        <div class="k-eyebrow"><span class="k-dot"></span><span>14 / 24 · 第 14 幕</span></div>
+        <div class="k-headline k-headline-lg k-glitch-target"><div class="k-line-row"><span class="k-ch">击</span><span class="k-ch">鼓</span></div></div>
+        <div class="k-pills-row"><div class="k-pill"><span>◆</span>第 14 幕</div><div class="k-pill"><span>◆</span>声画同步</div><div class="k-pill"><span>◆</span>节奏转场</div></div>
+      </div></div></template>
+  <template class="scene-template" data-scene-id="scene-15" data-layout="freeform-stage"><div class="k-scene" data-scene-idx="14">
+      <div class="k-bg-procedural"></div>
+      <div class="k-dark-veil-soft"></div>
+      <div class="k-center-stage">
+        <div class="k-eyebrow"><span class="k-dot"></span><span>15 / 24 · 第 15 幕</span></div>
+        <div class="k-headline k-headline-lg k-glitch-target"><div class="k-line-row"><span class="k-ch">过</span><span class="k-ch">旗</span></div></div>
+        <div class="k-pills-row"><div class="k-pill"><span>◆</span>第 15 幕</div><div class="k-pill"><span>◆</span>声画同步</div><div class="k-pill"><span>◆</span>节奏转场</div></div>
+      </div></div></template>
+  <template class="scene-template" data-scene-id="scene-16" data-layout="app-focus-shot"><div class="k-scene" data-scene-idx="15">
         <div class="k-app-stage k-app-wide">
           <div class="k-app-head">
             <div class="k-app-head-l">
-              <span class="k-tag-chip">第 12 幕</span>
-              <span class="k-app-head-title">本地音色，直接开选</span>
+              <span class="k-tag-chip">第 16 幕</span>
+              <span class="k-app-head-title">寻声</span>
             </div>
-            <span class="k-app-head-sub">204+ 本地音色 · 常驻显存生成 · 支持 GPT-SoVITS 切换</span>
+            <span class="k-app-head-sub">本地音色库 · 3 步克隆自己的声音</span>
           </div>
           <div class="k-app-win-wrap">
-      <div class="k-app-win ">
+      <div class="k-app-win k-win-light">
         <div class="k-app-bar">
           <div class="k-app-dots"><i></i><i></i><i></i></div>
           
-          <span class="k-app-title">本地音色，直接开选</span>
-          <span class="k-app-kicker">第 12 幕</span>
+          <span class="k-app-title">IndexTTS-2.5</span>
+          <span class="k-app-kicker">第 16 幕</span>
         </div>
         <div class="k-app-view">
-          <div class="k-cam-stage" data-nw="2880" data-nh="1840"><img class="k-media-el k-primary-media" src="assets/edited/image-ui-06-voice-catalog-e920-edited.png" alt="" data-motion="hold"></div>
+          <div class="k-cam-stage" data-nw="2880" data-nh="1840"><img class="k-media-el k-primary-media" src="assets/edited/image-ui-06-voice-catalog-e920-edited.png" alt="" data-motion="pan-right"></div>
         </div>
       </div>
       </div>
         </div></div></template>
-  <template class="scene-template" data-scene-id="scene-13" data-layout="workflow-steps"><div class="k-scene" data-scene-idx="12">
-      <div class="k-app-stage k-wf-stage">
-        <div class="k-wf-head">
-          <div class="k-eyebrow"><span class="k-dot"></span><span>第 13 幕</span></div>
-          <div class="k-headline k-headline-sm"><div class="k-line-row"><span class="k-ch">个</span><span class="k-ch">人</span><span class="k-ch">声</span><span class="k-ch">音</span><span class="k-ch">，</span><span class="k-ch">三</span><span class="k-ch">步</span><span class="k-ch">进</span><span class="k-ch">入</span><span class="k-ch">制</span><span class="k-ch">作</span></div></div>
-        </div>
-        <div class="k-wf-row">
-      <div class="k-wf-card" data-wi="0">
-        <div class="k-wf-top"><span>01</span><i class="k-wf-dot"></i></div>
-        <div class="k-wf-media"><img class="k-media-el k-extra-media k-extra-0" src="assets/images/image-ui-01-warroom-052c.png" alt="" data-motion="zoom-in"></div>
-        <div class="k-wf-info">
-          <div class="k-wf-title">录制或上传</div>
-          <div class="k-wf-desc">Step 1</div>
-        </div>
-      </div>
-      <div class="k-wf-card" data-wi="1">
-        <div class="k-wf-top"><span>02</span><i class="k-wf-dot"></i></div>
-        <div class="k-wf-media"><img class="k-media-el k-extra-media k-extra-1" src="assets/images/image-ui-02-llm-modal-208a.png" alt="" data-motion="zoom-in"></div>
-        <div class="k-wf-info">
-          <div class="k-wf-title">克隆与试听</div>
-          <div class="k-wf-desc">Step 2</div>
-        </div>
-      </div>
-      <div class="k-wf-card" data-wi="2">
-        <div class="k-wf-top"><span>03</span><i class="k-wf-dot"></i></div>
-        <div class="k-wf-media"><img class="k-media-el k-extra-media k-extra-2" src="assets/images/image-ui-03-studio-assets-7b34.png" alt="" data-motion="zoom-in"></div>
-        <div class="k-wf-info">
-          <div class="k-wf-title">仅限本人或已授权声音</div>
-          <div class="k-wf-desc">Step 3</div>
-        </div>
-      </div></div>
+  <template class="scene-template" data-scene-id="scene-17" data-layout="freeform-stage"><div class="k-scene" data-scene-idx="16">
+      <div class="k-bg-procedural"></div>
+      <div class="k-dark-veil-soft"></div>
+      <div class="k-center-stage">
+        <div class="k-eyebrow"><span class="k-dot"></span><span>17 / 24 · 高燃收尾</span></div>
+        <div class="k-headline k-headline-lg k-glitch-target"><div class="k-line-row"><span class="k-ch">让</span><span class="k-ch">声</span></div></div>
+        <div class="k-pills-row"><div class="k-pill"><span>◆</span>人声轨</div><div class="k-pill"><span>◆</span>配乐轨</div></div>
       </div></div></template>
-  <template class="scene-template" data-scene-id="scene-14" data-layout="split-wipe-compare"><div class="k-scene" data-scene-idx="13">
-      <div class="k-app-stage k-app-wide">
-        <div class="k-app-head">
-          <div class="k-app-head-l">
-            <span class="k-tag-chip k-tag-gold">A / B COMPARE</span>
-            <span class="k-app-head-title">透明数字人，进入你的画面</span>
-          </div>
-          <span class="k-app-head-sub">Alpha 透明通道 · 透明 WebM 数字人 · 人物叠加合成</span>
-        </div>
-        <div class="k-app-win-wrap">
-          <div class="k-app-win">
-            <div class="k-app-bar">
-              <div class="k-app-dots"><i></i><i></i><i></i></div>
-              
-              <span class="k-app-title">【重磅开源宣发短视频】全流程介绍面向 DeepSeek Harness (DSH) 的开源 AI 双引擎全链路视频制作插件工作台 DSH Video Workbench（MIT 协议免费可商用）：从 4-Agent 作战大屏、23 个 Cordis 工具插件、OpenAI/Anthropic/Gemini/Responses 4协议接入与3轮tsc自动修复、分批AI手写Remotion TSX与HTML5 CDP双引擎逐帧渲染、90~140 BPM音乐鼓点与0.5拍疾速卡点、IndexTTS-2.5 204+音色与3步克隆实验室、Alpha透明通道数字人、FFmpeg侧链闪避混音、EBU R128响度与抖音防遮挡安全区预检到一键Publish Pack导出；全片节奏高燃密实（每镜2.0~3.2秒），所有含截图镜必须完整展示实机界面，纯代码镜用高燃动态 SVG 图表与粒子演绎，并在片尾最后一幕将开源号召保持在同一句完整旁白内（“GitHub 开源仓库 Merziller 斜杠 dsh-video-workbench，点亮 Star 立即免费上手！”），同时屏幕大字高亮完整仓库地址 https://github.com/Merziller/dsh-video-workbench ！</span>
-              <span class="k-app-kicker">WIPE</span>
-            </div>
-            <div class="k-app-view k-wipe-wrap">
-              <div class="k-wipe-a"><img class="k-media-el k-primary-media" src="assets/edited/image-ui-04-studio-settings-b1ef-edited.png" alt="" data-motion="hold"></div>
-              <div class="k-wipe-b"><img class="k-media-el k-extra-media k-extra-1" src="assets/edited/image-ui-04-studio-settings-b1ef-edited.png" alt="" data-motion="hold"></div>
-              <div class="k-wipe-line"><div class="k-wipe-knob">⇆</div></div>
-              <div class="k-wipe-tag k-wipe-tag-l">传统方案</div>
-              <div class="k-wipe-tag k-wipe-tag-r">智能重构</div>
-            </div>
-          </div>
-        </div>
-      </div></div></template>
-  <template class="scene-template" data-scene-id="scene-15" data-layout="workflow-steps"><div class="k-scene" data-scene-idx="14">
-      <div class="k-app-stage k-wf-stage">
-        <div class="k-wf-head">
-          <div class="k-eyebrow"><span class="k-dot"></span><span>第 15 幕</span></div>
-          <div class="k-headline k-headline-sm"><div class="k-line-row"><span class="k-ch">先</span><span class="k-ch">测</span><span class="k-ch">声</span><span class="k-ch">音</span><span class="k-ch">，</span><span class="k-ch">再</span><span class="k-ch">填</span><span class="k-ch">画</span><span class="k-ch">面</span><span class="k-ch">帧</span><span class="k-ch">数</span></div></div>
-        </div>
-        <div class="k-wf-row">
-      <div class="k-wf-card" data-wi="0">
-        <div class="k-wf-top"><span>01</span><i class="k-wf-dot"></i></div>
-        <div class="k-wf-media"></div>
-        <div class="k-wf-info">
-          <div class="k-wf-title">第 15 幕</div>
-          <div class="k-wf-desc">聚合图文视听</div>
-        </div>
-      </div>
-      <div class="k-wf-card" data-wi="1">
-        <div class="k-wf-top"><span>02</span><i class="k-wf-dot"></i></div>
-        <div class="k-wf-media"></div>
-        <div class="k-wf-info">
-          <div class="k-wf-title">声画同步</div>
-          <div class="k-wf-desc">自动节奏分镜</div>
-        </div>
-      </div>
-      <div class="k-wf-card" data-wi="2">
-        <div class="k-wf-top"><span>03</span><i class="k-wf-dot"></i></div>
-        <div class="k-wf-media"></div>
-        <div class="k-wf-info">
-          <div class="k-wf-title">节奏转场</div>
-          <div class="k-wf-desc">高清成片交付</div>
-        </div>
-      </div></div>
-      </div></div></template>
-  <template class="scene-template" data-scene-id="scene-16" data-layout="metric-dashboard"><div class="k-scene" data-scene-idx="15">
-      <div class="k-app-stage k-dash-grid">
-        <div class="k-dash-left">
-          <div class="k-eyebrow"><span class="k-dot"></span><span>高燃收尾</span></div>
-          <div class="k-headline k-headline-sm k-headline-left"><div class="k-line-row"><span class="k-ch">人</span><span class="k-ch">声</span><span class="k-ch">出</span><span class="k-ch">现</span><span class="k-ch">，</span><span class="k-ch">音</span><span class="k-ch">乐</span><span class="k-ch">自</span><span class="k-ch">动</span><span class="k-ch">让</span><span class="k-ch">位</span></div></div>
-          <div class="k-dash-panel">
-            <div class="k-dash-panel-top">
-              <span>sidechaincompress</span>
-              <em>BGM 自动让位人声</em>
-            </div>
-            <div class="k-dash-num" data-target="384" data-suffix="+">0+</div>
-            <div class="k-dash-bar"><div class="k-dash-bar-fill"></div></div>
-            <div class="k-dash-cells"><span class="k-dash-cell" data-ci="0"></span><span class="k-dash-cell" data-ci="1"></span><span class="k-dash-cell" data-ci="2"></span><span class="k-dash-cell" data-ci="3"></span><span class="k-dash-cell" data-ci="4"></span><span class="k-dash-cell" data-ci="5"></span><span class="k-dash-cell" data-ci="6"></span><span class="k-dash-cell" data-ci="7"></span><span class="k-dash-cell" data-ci="8"></span><span class="k-dash-cell" data-ci="9"></span><span class="k-dash-cell" data-ci="10"></span><span class="k-dash-cell" data-ci="11"></span><span class="k-dash-cell" data-ci="12"></span><span class="k-dash-cell" data-ci="13"></span><span class="k-dash-cell" data-ci="14"></span><span class="k-dash-cell" data-ci="15"></span><span class="k-dash-cell" data-ci="16"></span><span class="k-dash-cell" data-ci="17"></span><span class="k-dash-cell" data-ci="18"></span><span class="k-dash-cell" data-ci="19"></span></div>
-          </div>
-        </div>
-        <div class="k-app-win-wrap k-dash-right">
-          <div class="k-app-win">
-            <div class="k-app-bar">
-              <div class="k-app-dots"><i></i><i></i><i></i></div>
-              
-              <span class="k-app-title">人声出现，音乐自动让位</span>
-              <span class="k-app-kicker">ENGINE</span>
-            </div>
-            <div class="k-app-view">
-              <div class="k-cam-stage" data-nw="0" data-nh="0"></div>
-            </div>
-          </div>
-        </div>
-      </div></div></template>
-  <template class="scene-template" data-scene-id="scene-17" data-layout="app-focus-shot"><div class="k-scene" data-scene-idx="16">
-        <div class="k-app-stage k-app-wide">
-          <div class="k-app-head">
-            <div class="k-app-head-l">
-              <span class="k-tag-chip">科技前沿</span>
-              <span class="k-app-head-title">不满意哪一幕，就改哪一幕</span>
-            </div>
-            <span class="k-app-head-sub">V1 分镜 + A1 混音 · ai_refine_scene · 单幕重配 / AI 声学修音</span>
-          </div>
-          <div class="k-app-win-wrap">
-      <div class="k-app-win ">
-        <div class="k-app-bar">
-          <div class="k-app-dots"><i></i><i></i><i></i></div>
-          
-          <span class="k-app-title">不满意哪一幕，就改哪一幕</span>
-          <span class="k-app-kicker">科技前沿</span>
-        </div>
-        <div class="k-app-view">
-          <div class="k-cam-stage" data-nw="2880" data-nh="1840"><img class="k-media-el k-primary-media" src="assets/edited/image-ui-05-studio-timeline-9f84-edited.png" alt="" data-motion="hold"></div>
-        </div>
-      </div>
-      </div>
-        </div></div></template>
   <template class="scene-template" data-scene-id="scene-18" data-layout="app-focus-shot"><div class="k-scene" data-scene-idx="17">
         <div class="k-app-stage k-app-wide">
           <div class="k-app-head">
             <div class="k-app-head-l">
-              <span class="k-tag-chip">第 2 幕</span>
-              <span class="k-app-head-title">任务可控，出错有路可退</span>
+              <span class="k-tag-chip">电影大片</span>
+              <span class="k-app-head-title">改镜</span>
             </div>
-            <span class="k-app-head-sub">暂停 / 恢复 · 一键强停子进程 · 断点单步重试 / 实时日志</span>
+            <span class="k-app-head-sub">V1 分镜 · A1 混音 · ai_refine_scene</span>
           </div>
           <div class="k-app-win-wrap">
-      <div class="k-app-win ">
+      <div class="k-app-win k-win-light">
         <div class="k-app-bar">
           <div class="k-app-dots"><i></i><i></i><i></i></div>
           
-          <span class="k-app-title">【重磅开源宣发短视频】全流程介绍面向 DeepSeek Harness (DSH) 的开源 AI 双引擎全链路视频制作插件工作台 DSH Video Workbench（MIT 协议免费可商用）：从 4-Agent 作战大屏、23 个 Cordis 工具插件、OpenAI/Anthropic/Gemini/Responses 4协议接入与3轮tsc自动修复、分批AI手写Remotion TSX与HTML5 CDP双引擎逐帧渲染、90~140 BPM音乐鼓点与0.5拍疾速卡点、IndexTTS-2.5 204+音色与3步克隆实验室、Alpha透明通道数字人、FFmpeg侧链闪避混音、EBU R128响度与抖音防遮挡安全区预检到一键Publish Pack导出；全片节奏高燃密实（每镜2.0~3.2秒），所有含截图镜必须完整展示实机界面，纯代码镜用高燃动态 SVG 图表与粒子演绎，并在片尾最后一幕将开源号召保持在同一句完整旁白内（“GitHub 开源仓库 Merziller 斜杠 dsh-video-workbench，点亮 Star 立即免费上手！”），同时屏幕大字高亮完整仓库地址 https://github.com/Merziller/dsh-video-workbench ！</span>
-          <span class="k-app-kicker">第 2 幕</span>
+          <span class="k-app-title">分步精修工作台</span>
+          <span class="k-app-kicker">电影大片</span>
         </div>
         <div class="k-app-view">
-          <div class="k-cam-stage" data-nw="2880" data-nh="1840"><img class="k-media-el k-primary-media" src="assets/edited/image-ui-07-task-monitor-a10a-edited.png" alt="" data-motion="hold"></div>
+          <div class="k-cam-stage" data-nw="2880" data-nh="1840"><img class="k-media-el k-primary-media" src="assets/edited/image-ui-05-studio-timeline-9f84-edited.png" alt="" data-motion="zoom-in"></div>
         </div>
       </div>
       </div>
         </div></div></template>
-  <template class="scene-template" data-scene-id="scene-19" data-layout="metric-dashboard"><div class="k-scene" data-scene-idx="18">
-      <div class="k-app-stage k-dash-grid">
-        <div class="k-dash-left">
-          <div class="k-eyebrow"><span class="k-dot"></span><span>第 3 幕</span></div>
-          <div class="k-headline k-headline-sm k-headline-left"><div class="k-line-row"><span class="k-ch">响</span><span class="k-ch">度</span><span class="k-ch">、</span><span class="k-ch">黑</span><span class="k-ch">屏</span><span class="k-ch">、</span><span class="k-ch">遮</span><span class="k-ch">挡</span><span class="k-ch">提</span><span class="k-ch">前</span><span class="k-ch">查</span></div></div>
-          <div class="k-dash-panel">
-            <div class="k-dash-panel-top">
-              <span>EBU R128 广播响度</span>
-              <em>零黑屏检测 / QA 7/7</em>
+  <template class="scene-template" data-scene-id="scene-19" data-layout="app-focus-shot"><div class="k-scene" data-scene-idx="18">
+        <div class="k-app-stage k-app-wide">
+          <div class="k-app-head">
+            <div class="k-app-head-l">
+              <span class="k-tag-chip">第 2 幕</span>
+              <span class="k-app-head-title">续程</span>
             </div>
-            <div class="k-dash-num" data-target="72" data-suffix="+">0+</div>
-            <div class="k-dash-bar"><div class="k-dash-bar-fill"></div></div>
-            <div class="k-dash-cells"><span class="k-dash-cell" data-ci="0"></span><span class="k-dash-cell" data-ci="1"></span><span class="k-dash-cell" data-ci="2"></span><span class="k-dash-cell" data-ci="3"></span><span class="k-dash-cell" data-ci="4"></span><span class="k-dash-cell" data-ci="5"></span><span class="k-dash-cell" data-ci="6"></span><span class="k-dash-cell" data-ci="7"></span><span class="k-dash-cell" data-ci="8"></span><span class="k-dash-cell" data-ci="9"></span><span class="k-dash-cell" data-ci="10"></span><span class="k-dash-cell" data-ci="11"></span><span class="k-dash-cell" data-ci="12"></span><span class="k-dash-cell" data-ci="13"></span><span class="k-dash-cell" data-ci="14"></span><span class="k-dash-cell" data-ci="15"></span><span class="k-dash-cell" data-ci="16"></span><span class="k-dash-cell" data-ci="17"></span><span class="k-dash-cell" data-ci="18"></span><span class="k-dash-cell" data-ci="19"></span></div>
+            <span class="k-app-head-sub">执行日志 · 暂停 · 恢复 · 断点重试</span>
           </div>
+          <div class="k-app-win-wrap">
+      <div class="k-app-win k-win-light">
+        <div class="k-app-bar">
+          <div class="k-app-dots"><i></i><i></i><i></i></div>
+          
+          <span class="k-app-title">任务监控</span>
+          <span class="k-app-kicker">第 2 幕</span>
         </div>
-        <div class="k-app-win-wrap k-dash-right">
-          <div class="k-app-win">
-            <div class="k-app-bar">
-              <div class="k-app-dots"><i></i><i></i><i></i></div>
-              
-              <span class="k-app-title">响度、黑屏、遮挡提前查</span>
-              <span class="k-app-kicker">ENGINE</span>
-            </div>
-            <div class="k-app-view">
-              <div class="k-cam-stage" data-nw="0" data-nh="0"></div>
-            </div>
-          </div>
-        </div>
-      </div></div></template>
-  <template class="scene-template" data-scene-id="scene-20" data-layout="card-fan-opener"><div class="k-scene" data-scene-idx="19">
-      <div class="k-app-stage k-fan-stage">
-        <div class="k-fan-arc"></div>
-        <div class="k-fan-badge">
-          <span class="k-dot"></span>
-          <span>第 4 幕</span>
-        </div>
-        <div class="k-headline k-headline-lg"><div class="k-line-row"><span class="k-ch">代</span><span class="k-ch">码</span><span class="k-ch">免</span><span class="k-ch">费</span><span class="k-ch">商</span><span class="k-ch">用</span><span class="k-ch">，</span></div><div class="k-line-row"><span class="k-ch">配</span><span class="k-ch">置</span><span class="k-ch">本</span><span class="k-ch">地</span><span class="k-ch">隔</span><span class="k-ch">离</span></div></div>
-        <div class="k-pills-row"><div class="k-pill"><span>◆</span>MIT License / 免费可商用</div><div class="k-pill"><span>◆</span>SIL OFL 开源商用字体</div><div class="k-pill"><span>◆</span>.env 本地路径隔离</div></div>
-      </div></div></template>
-  <template class="scene-template" data-scene-id="scene-21" data-layout="workflow-steps"><div class="k-scene" data-scene-idx="20">
-      <div class="k-app-stage k-wf-stage">
-        <div class="k-wf-head">
-          <div class="k-eyebrow"><span class="k-dot"></span><span>第 5 幕</span></div>
-          <div class="k-headline k-headline-sm"><div class="k-line-row"><span class="k-ch">最</span><span class="k-ch">后</span><span class="k-ch">一</span><span class="k-ch">步</span><span class="k-ch">，</span><span class="k-ch">把</span></div><div class="k-line-row"><span class="k-ch">发</span><span class="k-ch">布</span><span class="k-ch">资</span><span class="k-ch">料</span><span class="k-ch">带</span><span class="k-ch">走</span></div></div>
-        </div>
-        <div class="k-wf-row">
-      <div class="k-wf-card" data-wi="0">
-        <div class="k-wf-top"><span>01</span><i class="k-wf-dot"></i></div>
-        <div class="k-wf-media"></div>
-        <div class="k-wf-info">
-          <div class="k-wf-title">一键 Publish Pack</div>
-          <div class="k-wf-desc">Step 1</div>
+        <div class="k-app-view">
+          <div class="k-cam-stage" data-nw="2880" data-nh="1840"><img class="k-media-el k-primary-media" src="assets/edited/image-ui-07-task-monitor-a10a-edited.png" alt="" data-motion="zoom-in"></div>
         </div>
       </div>
-      <div class="k-wf-card" data-wi="1">
-        <div class="k-wf-top"><span>02</span><i class="k-wf-dot"></i></div>
-        <div class="k-wf-media"></div>
-        <div class="k-wf-info">
-          <div class="k-wf-title">成片 / 封面 / 发布清单</div>
-          <div class="k-wf-desc">Step 2</div>
-        </div>
       </div>
-      <div class="k-wf-card" data-wi="2">
-        <div class="k-wf-top"><span>03</span><i class="k-wf-dot"></i></div>
-        <div class="k-wf-media"></div>
-        <div class="k-wf-info">
-          <div class="k-wf-title">https://github.com/Merziller/dsh-video-workbench</div>
-          <div class="k-wf-desc">Step 3</div>
-        </div>
-      </div></div>
-      </div></div></template>
-  <template class="scene-template" data-scene-id="scene-22" data-layout="kinetic-impact"><div class="k-scene" data-scene-idx="21">
+        </div></div></template>
+  <template class="scene-template" data-scene-id="scene-20" data-layout="freeform-stage"><div class="k-scene" data-scene-idx="19">
       <div class="k-bg-procedural"></div>
       <div class="k-dark-veil-soft"></div>
       <div class="k-center-stage">
-        <div class="k-eyebrow"><span class="k-dot"></span><span>22 / 22 · 第 6 幕</span></div>
-        <div class="k-headline k-headline-lg k-glitch-target"><div class="k-line-row"><span class="k-ch">开</span><span class="k-ch">源</span><span class="k-ch">仓</span><span class="k-ch">库</span><span class="k-ch">，</span><span class="k-ch">立</span><span class="k-ch">即</span></div><div class="k-line-row"><span class="k-ch">点</span><span class="k-ch">亮</span><span class="k-ch">&nbsp;</span><span class="k-ch">S</span><span class="k-ch">t</span><span class="k-ch">a</span><span class="k-ch">r</span></div></div>
-        <div class="k-pills-row"><div class="k-pill"><span>◆</span>https://github.com/Merziller/dsh-video-workbench</div><div class="k-pill"><span>◆</span>MIT License</div><div class="k-pill"><span>◆</span>点亮 Star · 立即免费上手</div></div>
+        <div class="k-eyebrow"><span class="k-dot"></span><span>20 / 24 · 第 3 幕</span></div>
+        <div class="k-headline k-headline-lg k-glitch-target"><div class="k-line-row"><span class="k-ch">校</span><span class="k-ch">声</span></div></div>
+        <div class="k-pills-row"><div class="k-pill"><span>◆</span>EBU R128</div></div>
+      </div></div></template>
+  <template class="scene-template" data-scene-id="scene-21" data-layout="freeform-stage"><div class="k-scene" data-scene-idx="20">
+      <div class="k-bg-procedural"></div>
+      <div class="k-dark-veil-soft"></div>
+      <div class="k-center-stage">
+        <div class="k-eyebrow"><span class="k-dot"></span><span>21 / 24 · 第 4 幕</span></div>
+        <div class="k-headline k-headline-lg k-glitch-target"><div class="k-line-row"><span class="k-ch">避</span><span class="k-ch">挡</span></div></div>
+        <div class="k-pills-row"><div class="k-pill"><span>◆</span>字幕安全区</div></div>
+      </div></div></template>
+  <template class="scene-template" data-scene-id="scene-22" data-layout="freeform-stage"><div class="k-scene" data-scene-idx="21">
+      <div class="k-bg-procedural"></div>
+      <div class="k-dark-veil-soft"></div>
+      <div class="k-center-stage">
+        <div class="k-eyebrow"><span class="k-dot"></span><span>22 / 24 · 第 5 幕</span></div>
+        <div class="k-headline k-headline-lg k-glitch-target"><div class="k-line-row"><span class="k-ch">交</span><span class="k-ch">片</span></div></div>
+        <div class="k-pills-row"><div class="k-pill"><span>◆</span>Publish Pack</div><div class="k-pill"><span>◆</span>1080P MP4</div></div>
+      </div></div></template>
+  <template class="scene-template" data-scene-id="scene-23" data-layout="freeform-stage"><div class="k-scene" data-scene-idx="22">
+      <div class="k-bg-procedural"></div>
+      <div class="k-dark-veil-soft"></div>
+      <div class="k-center-stage">
+        <div class="k-eyebrow"><span class="k-dot"></span><span>23 / 24 · 第 6 幕</span></div>
+        <div class="k-headline k-headline-lg k-glitch-target"><div class="k-line-row"><span class="k-ch">开</span><span class="k-ch">城</span></div></div>
+        <div class="k-pills-row"><div class="k-pill"><span>◆</span>MIT License</div></div>
+      </div></div></template>
+  <template class="scene-template" data-scene-id="scene-24" data-layout="freeform-stage"><div class="k-scene" data-scene-idx="23">
+      <div class="k-bg-procedural"></div>
+      <div class="k-dark-veil-soft"></div>
+      <div class="k-center-stage">
+        <div class="k-eyebrow"><span class="k-dot"></span><span>24 / 24 · 第 7 幕</span></div>
+        <div class="k-headline k-headline-lg k-glitch-target"><div class="k-line-row"><span class="k-ch">点</span><span class="k-ch">星</span></div></div>
+        <div class="k-pills-row"></div>
       </div></div></template>
 
   <script>
   (() => {
-    const CFG = {"fps":30,"width":1080,"height":1920,"totalFrames":2415,"totalSec":80.5,"rgbAccent":"125,178,255","rgbGold":"245,185,46","accent":"#2F7BFF","accent2":"#7DB2FF","gold":"#F5B92E","beats":[{"time":0.01,"strong":true,"isDrop":false,"index":0,"barIndex":1,"beatInBar":0,"energy":0.996},{"time":0.5185,"strong":false,"isDrop":false,"index":1,"barIndex":1,"beatInBar":1,"energy":1.904},{"time":1.0269,"strong":false,"isDrop":false,"index":2,"barIndex":1,"beatInBar":2,"energy":2.154},{"time":1.5354,"strong":false,"isDrop":false,"index":3,"barIndex":1,"beatInBar":3,"energy":1.932},{"time":2.0439,"strong":true,"isDrop":false,"index":4,"barIndex":2,"beatInBar":0,"energy":2.332},{"time":2.5524,"strong":false,"isDrop":false,"index":5,"barIndex":2,"beatInBar":1,"energy":1.785},{"time":3.0608,"strong":false,"isDrop":false,"index":6,"barIndex":2,"beatInBar":2,"energy":2.018},{"time":3.5693,"strong":false,"isDrop":false,"index":7,"barIndex":2,"beatInBar":3,"energy":1.937},{"time":4.0778,"strong":true,"isDrop":false,"index":8,"barIndex":3,"beatInBar":0,"energy":1.822},{"time":4.5863,"strong":false,"isDrop":false,"index":9,"barIndex":3,"beatInBar":1,"energy":1.854},{"time":5.0947,"strong":false,"isDrop":false,"index":10,"barIndex":3,"beatInBar":2,"energy":1.764},{"time":5.6032,"strong":false,"isDrop":false,"index":11,"barIndex":3,"beatInBar":3,"energy":1.688},{"time":6.1117,"strong":true,"isDrop":false,"index":12,"barIndex":4,"beatInBar":0,"energy":1.904},{"time":6.6202,"strong":false,"isDrop":false,"index":13,"barIndex":4,"beatInBar":1,"energy":1.701},{"time":7.1286,"strong":false,"isDrop":false,"index":14,"barIndex":4,"beatInBar":2,"energy":1.983},{"time":7.6371,"strong":false,"isDrop":false,"index":15,"barIndex":4,"beatInBar":3,"energy":1.716},{"time":8.1456,"strong":true,"isDrop":false,"index":16,"barIndex":5,"beatInBar":0,"energy":2.115},{"time":8.6541,"strong":false,"isDrop":false,"index":17,"barIndex":5,"beatInBar":1,"energy":1.592},{"time":9.1625,"strong":false,"isDrop":false,"index":18,"barIndex":5,"beatInBar":2,"energy":1.714},{"time":9.671,"strong":false,"isDrop":false,"index":19,"barIndex":5,"beatInBar":3,"energy":1.479},{"time":10.1795,"strong":true,"isDrop":false,"index":20,"barIndex":6,"beatInBar":0,"energy":1.826},{"time":10.688,"strong":false,"isDrop":false,"index":21,"barIndex":6,"beatInBar":1,"energy":1.86},{"time":11.1964,"strong":false,"isDrop":false,"index":22,"barIndex":6,"beatInBar":2,"energy":1.592},{"time":11.7049,"strong":false,"isDrop":false,"index":23,"barIndex":6,"beatInBar":3,"energy":1.797},{"time":12.2134,"strong":true,"isDrop":false,"index":24,"barIndex":7,"beatInBar":0,"energy":1.858},{"time":12.7219,"strong":false,"isDrop":false,"index":25,"barIndex":7,"beatInBar":1,"energy":1.808},{"time":13.2303,"strong":false,"isDrop":false,"index":26,"barIndex":7,"beatInBar":2,"energy":1.673},{"time":13.7388,"strong":false,"isDrop":false,"index":27,"barIndex":7,"beatInBar":3,"energy":1.643},{"time":14.2473,"strong":true,"isDrop":false,"index":28,"barIndex":8,"beatInBar":0,"energy":2.098},{"time":14.7558,"strong":false,"isDrop":false,"index":29,"barIndex":8,"beatInBar":1,"energy":1.746},{"time":15.2642,"strong":false,"isDrop":false,"index":30,"barIndex":8,"beatInBar":2,"energy":1.78},{"time":15.7727,"strong":false,"isDrop":false,"index":31,"barIndex":8,"beatInBar":3,"energy":1.631},{"time":16.2812,"strong":true,"isDrop":false,"index":32,"barIndex":9,"beatInBar":0,"energy":1.957},{"time":16.7897,"strong":false,"isDrop":false,"index":33,"barIndex":9,"beatInBar":1,"energy":1.948},{"time":17.2981,"strong":false,"isDrop":false,"index":34,"barIndex":9,"beatInBar":2,"energy":1.614},{"time":17.8066,"strong":false,"isDrop":false,"index":35,"barIndex":9,"beatInBar":3,"energy":1.851},{"time":18.3151,"strong":true,"isDrop":false,"index":36,"barIndex":10,"beatInBar":0,"energy":1.846},{"time":18.8236,"strong":false,"isDrop":false,"index":37,"barIndex":10,"beatInBar":1,"energy":1.73},{"time":19.332,"strong":false,"isDrop":false,"index":38,"barIndex":10,"beatInBar":2,"energy":1.556},{"time":19.8405,"strong":false,"isDrop":false,"index":39,"barIndex":10,"beatInBar":3,"energy":1.682},{"time":20.349,"strong":true,"isDrop":false,"index":40,"barIndex":11,"beatInBar":0,"energy":2.093},{"time":20.8575,"strong":false,"isDrop":false,"index":41,"barIndex":11,"beatInBar":1,"energy":1.924},{"time":21.3659,"strong":false,"isDrop":false,"index":42,"barIndex":11,"beatInBar":2,"energy":2.159},{"time":21.8744,"strong":false,"isDrop":false,"index":43,"barIndex":11,"beatInBar":3,"energy":1.929},{"time":22.3829,"strong":true,"isDrop":false,"index":44,"barIndex":12,"beatInBar":0,"energy":2.185},{"time":22.8914,"strong":false,"isDrop":false,"index":45,"barIndex":12,"beatInBar":1,"energy":1.965},{"time":23.3998,"strong":false,"isDrop":false,"index":46,"barIndex":12,"beatInBar":2,"energy":1.843},{"time":23.9083,"strong":false,"isDrop":false,"index":47,"barIndex":12,"beatInBar":3,"energy":2.172},{"time":24.4168,"strong":true,"isDrop":false,"index":48,"barIndex":13,"beatInBar":0,"energy":1.997},{"time":24.9253,"strong":false,"isDrop":false,"index":49,"barIndex":13,"beatInBar":1,"energy":2.057},{"time":25.4337,"strong":false,"isDrop":false,"index":50,"barIndex":13,"beatInBar":2,"energy":1.634},{"time":25.9422,"strong":false,"isDrop":false,"index":51,"barIndex":13,"beatInBar":3,"energy":1.933},{"time":26.4507,"strong":true,"isDrop":false,"index":52,"barIndex":14,"beatInBar":0,"energy":1.904},{"time":26.9592,"strong":false,"isDrop":false,"index":53,"barIndex":14,"beatInBar":1,"energy":1.801},{"time":27.4676,"strong":false,"isDrop":false,"index":54,"barIndex":14,"beatInBar":2,"energy":2.103},{"time":27.9761,"strong":false,"isDrop":false,"index":55,"barIndex":14,"beatInBar":3,"energy":1.84},{"time":28.4846,"strong":true,"isDrop":false,"index":56,"barIndex":15,"beatInBar":0,"energy":2.255},{"time":28.9931,"strong":false,"isDrop":false,"index":57,"barIndex":15,"beatInBar":1,"energy":1.855},{"time":29.5015,"strong":false,"isDrop":false,"index":58,"barIndex":15,"beatInBar":2,"energy":1.998},{"time":30.01,"strong":false,"isDrop":false,"index":59,"barIndex":15,"beatInBar":3,"energy":1.797},{"time":30.5185,"strong":true,"isDrop":false,"index":60,"barIndex":16,"beatInBar":0,"energy":2.057},{"time":31.0269,"strong":false,"isDrop":false,"index":61,"barIndex":16,"beatInBar":1,"energy":2.283},{"time":31.5354,"strong":false,"isDrop":false,"index":62,"barIndex":16,"beatInBar":2,"energy":2.087},{"time":32.0439,"strong":false,"isDrop":false,"index":63,"barIndex":16,"beatInBar":3,"energy":2.081},{"time":32.5524,"strong":true,"isDrop":false,"index":64,"barIndex":17,"beatInBar":0,"energy":2.154},{"time":33.0608,"strong":false,"isDrop":false,"index":65,"barIndex":17,"beatInBar":1,"energy":2.155},{"time":33.5693,"strong":false,"isDrop":false,"index":66,"barIndex":17,"beatInBar":2,"energy":2.348},{"time":34.0778,"strong":false,"isDrop":false,"index":67,"barIndex":17,"beatInBar":3,"energy":2.044},{"time":34.5863,"strong":true,"isDrop":false,"index":68,"barIndex":18,"beatInBar":0,"energy":2.549},{"time":35.0947,"strong":false,"isDrop":false,"index":69,"barIndex":18,"beatInBar":1,"energy":2.022},{"time":35.6032,"strong":false,"isDrop":false,"index":70,"barIndex":18,"beatInBar":2,"energy":2.093},{"time":36.1117,"strong":false,"isDrop":false,"index":71,"barIndex":18,"beatInBar":3,"energy":1.833},{"time":36.6202,"strong":true,"isDrop":false,"index":72,"barIndex":19,"beatInBar":0,"energy":2.237},{"time":37.1286,"strong":false,"isDrop":false,"index":73,"barIndex":19,"beatInBar":1,"energy":2.418},{"time":37.6371,"strong":false,"isDrop":false,"index":74,"barIndex":19,"beatInBar":2,"energy":1.666},{"time":38.1456,"strong":false,"isDrop":false,"index":75,"barIndex":19,"beatInBar":3,"energy":1.897},{"time":38.6541,"strong":true,"isDrop":false,"index":76,"barIndex":20,"beatInBar":0,"energy":1.862},{"time":39.1625,"strong":false,"isDrop":false,"index":77,"barIndex":20,"beatInBar":1,"energy":1.722},{"time":39.671,"strong":false,"isDrop":false,"index":78,"barIndex":20,"beatInBar":2,"energy":1.623},{"time":40.1795,"strong":false,"isDrop":false,"index":79,"barIndex":20,"beatInBar":3,"energy":1.625},{"time":40.688,"strong":true,"isDrop":false,"index":80,"barIndex":21,"beatInBar":0,"energy":1.961},{"time":41.1964,"strong":false,"isDrop":false,"index":81,"barIndex":21,"beatInBar":1,"energy":1.565},{"time":41.7049,"strong":false,"isDrop":false,"index":82,"barIndex":21,"beatInBar":2,"energy":1.852},{"time":42.2134,"strong":false,"isDrop":false,"index":83,"barIndex":21,"beatInBar":3,"energy":1.376},{"time":42.7219,"strong":true,"isDrop":false,"index":84,"barIndex":22,"beatInBar":0,"energy":1.888},{"time":43.2303,"strong":false,"isDrop":false,"index":85,"barIndex":22,"beatInBar":1,"energy":1.372},{"time":43.7388,"strong":false,"isDrop":false,"index":86,"barIndex":22,"beatInBar":2,"energy":1.546},{"time":44.2473,"strong":false,"isDrop":false,"index":87,"barIndex":22,"beatInBar":3,"energy":2.1},{"time":44.7558,"strong":true,"isDrop":false,"index":88,"barIndex":23,"beatInBar":0,"energy":2.133},{"time":45.2642,"strong":false,"isDrop":false,"index":89,"barIndex":23,"beatInBar":1,"energy":2.001},{"time":45.7727,"strong":false,"isDrop":false,"index":90,"barIndex":23,"beatInBar":2,"energy":1.849},{"time":46.2812,"strong":false,"isDrop":false,"index":91,"barIndex":23,"beatInBar":3,"energy":1.927},{"time":46.7897,"strong":true,"isDrop":false,"index":92,"barIndex":24,"beatInBar":0,"energy":2.351},{"time":47.2981,"strong":false,"isDrop":false,"index":93,"barIndex":24,"beatInBar":1,"energy":1.847},{"time":47.8066,"strong":false,"isDrop":false,"index":94,"barIndex":24,"beatInBar":2,"energy":1.781},{"time":48.3151,"strong":false,"isDrop":false,"index":95,"barIndex":24,"beatInBar":3,"energy":1.646},{"time":48.8236,"strong":true,"isDrop":false,"index":96,"barIndex":25,"beatInBar":0,"energy":1.836},{"time":49.332,"strong":false,"isDrop":false,"index":97,"barIndex":25,"beatInBar":1,"energy":1.546},{"time":49.8405,"strong":false,"isDrop":false,"index":98,"barIndex":25,"beatInBar":2,"energy":1.626},{"time":50.349,"strong":false,"isDrop":false,"index":99,"barIndex":25,"beatInBar":3,"energy":1.869},{"time":50.8575,"strong":true,"isDrop":false,"index":100,"barIndex":26,"beatInBar":0,"energy":1.794},{"time":51.3659,"strong":false,"isDrop":false,"index":101,"barIndex":26,"beatInBar":1,"energy":2.19},{"time":51.8744,"strong":false,"isDrop":false,"index":102,"barIndex":26,"beatInBar":2,"energy":1.949},{"time":52.3829,"strong":false,"isDrop":false,"index":103,"barIndex":26,"beatInBar":3,"energy":2.008},{"time":52.8914,"strong":true,"isDrop":false,"index":104,"barIndex":27,"beatInBar":0,"energy":2.209},{"time":53.3998,"strong":false,"isDrop":false,"index":105,"barIndex":27,"beatInBar":1,"energy":1.957},{"time":53.9083,"strong":false,"isDrop":false,"index":106,"barIndex":27,"beatInBar":2,"energy":2.386},{"time":54.4168,"strong":false,"isDrop":false,"index":107,"barIndex":27,"beatInBar":3,"energy":1.859},{"time":54.9253,"strong":true,"isDrop":false,"index":108,"barIndex":28,"beatInBar":0,"energy":2.289},{"time":55.4337,"strong":false,"isDrop":false,"index":109,"barIndex":28,"beatInBar":1,"energy":1.79},{"time":55.9422,"strong":false,"isDrop":false,"index":110,"barIndex":28,"beatInBar":2,"energy":1.909},{"time":56.4507,"strong":false,"isDrop":false,"index":111,"barIndex":28,"beatInBar":3,"energy":1.841},{"time":56.9592,"strong":true,"isDrop":false,"index":112,"barIndex":29,"beatInBar":0,"energy":1.876},{"time":57.4676,"strong":false,"isDrop":false,"index":113,"barIndex":29,"beatInBar":1,"energy":1.98},{"time":57.9761,"strong":false,"isDrop":false,"index":114,"barIndex":29,"beatInBar":2,"energy":1.714},{"time":58.4846,"strong":false,"isDrop":false,"index":115,"barIndex":29,"beatInBar":3,"energy":1.91},{"time":58.9931,"strong":true,"isDrop":false,"index":116,"barIndex":30,"beatInBar":0,"energy":1.778},{"time":59.5015,"strong":false,"isDrop":false,"index":117,"barIndex":30,"beatInBar":1,"energy":1.803},{"time":60.01,"strong":false,"isDrop":false,"index":118,"barIndex":30,"beatInBar":2,"energy":2.034},{"time":60.5185,"strong":false,"isDrop":false,"index":119,"barIndex":30,"beatInBar":3,"energy":1.71},{"time":61.0269,"strong":true,"isDrop":false,"index":120,"barIndex":31,"beatInBar":0,"energy":2.205},{"time":61.5354,"strong":false,"isDrop":false,"index":121,"barIndex":31,"beatInBar":1,"energy":1.907},{"time":62.0439,"strong":false,"isDrop":false,"index":122,"barIndex":31,"beatInBar":2,"energy":1.81},{"time":62.5524,"strong":false,"isDrop":false,"index":123,"barIndex":31,"beatInBar":3,"energy":1.761},{"time":63.0608,"strong":true,"isDrop":false,"index":124,"barIndex":32,"beatInBar":0,"energy":2.107},{"time":63.5693,"strong":false,"isDrop":false,"index":125,"barIndex":32,"beatInBar":1,"energy":2.016},{"time":64.0778,"strong":false,"isDrop":false,"index":126,"barIndex":32,"beatInBar":2,"energy":1.746},{"time":64.5863,"strong":false,"isDrop":false,"index":127,"barIndex":32,"beatInBar":3,"energy":1.935},{"time":65.0947,"strong":true,"isDrop":false,"index":128,"barIndex":33,"beatInBar":0,"energy":1.926},{"time":65.6032,"strong":false,"isDrop":false,"index":129,"barIndex":33,"beatInBar":1,"energy":1.891},{"time":66.1117,"strong":false,"isDrop":false,"index":130,"barIndex":33,"beatInBar":2,"energy":1.687},{"time":66.6202,"strong":false,"isDrop":false,"index":131,"barIndex":33,"beatInBar":3,"energy":1.765},{"time":67.1286,"strong":true,"isDrop":false,"index":132,"barIndex":34,"beatInBar":0,"energy":2.233},{"time":67.6371,"strong":false,"isDrop":false,"index":133,"barIndex":34,"beatInBar":1,"energy":1.801},{"time":68.1456,"strong":false,"isDrop":false,"index":134,"barIndex":34,"beatInBar":2,"energy":2.204},{"time":68.6541,"strong":false,"isDrop":false,"index":135,"barIndex":34,"beatInBar":3,"energy":1.934},{"time":69.1625,"strong":true,"isDrop":false,"index":136,"barIndex":35,"beatInBar":0,"energy":2.348},{"time":69.671,"strong":false,"isDrop":false,"index":137,"barIndex":35,"beatInBar":1,"energy":2.04},{"time":70.1795,"strong":false,"isDrop":false,"index":138,"barIndex":35,"beatInBar":2,"energy":1.994},{"time":70.688,"strong":false,"isDrop":false,"index":139,"barIndex":35,"beatInBar":3,"energy":2.187},{"time":71.1964,"strong":true,"isDrop":false,"index":140,"barIndex":36,"beatInBar":0,"energy":1.486},{"time":71.7049,"strong":false,"isDrop":false,"index":141,"barIndex":36,"beatInBar":1,"energy":1.345},{"time":72.2134,"strong":false,"isDrop":false,"index":142,"barIndex":36,"beatInBar":2,"energy":1.176},{"time":72.7219,"strong":false,"isDrop":false,"index":143,"barIndex":36,"beatInBar":3,"energy":1.342},{"time":73.2303,"strong":true,"isDrop":false,"index":144,"barIndex":37,"beatInBar":0,"energy":1.371},{"time":73.7388,"strong":false,"isDrop":false,"index":145,"barIndex":37,"beatInBar":1,"energy":1.266},{"time":74.2473,"strong":false,"isDrop":false,"index":146,"barIndex":37,"beatInBar":2,"energy":1.483},{"time":74.7558,"strong":false,"isDrop":false,"index":147,"barIndex":37,"beatInBar":3,"energy":1.267},{"time":75.2642,"strong":true,"isDrop":false,"index":148,"barIndex":38,"beatInBar":0,"energy":1.568},{"time":75.7727,"strong":false,"isDrop":false,"index":149,"barIndex":38,"beatInBar":1,"energy":1.265},{"time":76.2812,"strong":false,"isDrop":false,"index":150,"barIndex":38,"beatInBar":2,"energy":0.534},{"time":76.7897,"strong":false,"isDrop":false,"index":151,"barIndex":38,"beatInBar":3,"energy":0.314},{"time":77.2981,"strong":true,"isDrop":false,"index":152,"barIndex":39,"beatInBar":0,"energy":0}],"avatarClip":null,"avatarLayout":"pip-br","timeline":[{"id":"scene-01","idx":0,"layout":"card-fan-opener","transition":"cut","kenBurns":"zoom-in","vfx":"3d-depth+sweep","startFrame":0,"endFrame":107,"startSec":0,"endSec":3.566666666666667,"durFrames":107,"durSec":3.566666666666667,"narration":"从脚本到成片，别再来回拼凑工具了！","subtitles":[{"index":1,"text":"从脚本到成片","startSec":0.22,"endSec":1.259,"startFrame":6,"endFrame":38,"sceneId":"scene-01","localStartSec":0.22,"localEndSec":1.259,"globalStartSec":0.22,"globalEndSec":1.259,"globalStartFrame":7,"globalEndFrame":38},{"index":2,"text":"别再来回拼凑工具","startSec":1.259,"endSec":2.854,"startFrame":37,"endFrame":86,"sceneId":"scene-01","localStartSec":1.259,"localEndSec":2.854,"globalStartSec":1.259,"globalEndSec":2.854,"globalStartFrame":38,"globalEndFrame":86}],"counterTarget":24,"workflowSteps":[],"hudStep":-1,"cams":[{"t":0,"fx":0.5,"fy":0.5,"z":1},{"t":0.6,"fx":0.5,"fy":0.5,"z":1.12}],"loupe":null,"avatarClip":null,"avatarLayout":""},{"id":"scene-02","idx":1,"layout":"app-focus-shot","transition":"slash-wipe","kenBurns":"hold","vfx":"sparks+shockwave","startFrame":107,"endFrame":214,"startSec":3.566666666666667,"endSec":7.133333333333334,"durFrames":107,"durSec":3.566666666666667,"narration":"四位智能体接力，策划混音到质检出片！","subtitles":[{"index":1,"text":"四位智能体接力","startSec":0.22,"endSec":1.414,"startFrame":6,"endFrame":43,"sceneId":"scene-02","localStartSec":0.22,"localEndSec":1.414,"globalStartSec":3.787,"globalEndSec":4.981,"globalStartFrame":114,"globalEndFrame":149},{"index":2,"text":"策划混音到质检出片","startSec":1.414,"endSec":3.182,"startFrame":42,"endFrame":96,"sceneId":"scene-02","localStartSec":1.414,"localEndSec":3.182,"globalStartSec":4.981,"globalEndSec":6.749,"globalStartFrame":149,"globalEndFrame":202}],"counterTarget":48,"workflowSteps":[],"hudStep":-1,"cams":[{"t":0,"fx":0.5,"fy":0.5,"z":1},{"t":0.75,"fx":0.5,"fy":0.5,"z":1}],"loupe":null,"avatarClip":null,"avatarLayout":""},{"id":"scene-03","idx":2,"layout":"radial-climax","transition":"block-wipe","kenBurns":"zoom-out","vfx":"halftone+glitch","startFrame":214,"endFrame":336,"startSec":7.133333333333334,"endSec":11.2,"durFrames":122,"durSec":4.066666666666666,"narration":"二十三个工具，把视频制作串成完整链路！","subtitles":[{"index":1,"text":"二十三个工具","startSec":0.22,"endSec":1.189,"startFrame":6,"endFrame":36,"sceneId":"scene-03","localStartSec":0.22,"localEndSec":1.189,"globalStartSec":7.353,"globalEndSec":8.322,"globalStartFrame":221,"globalEndFrame":250},{"index":2,"text":"把视频制作串成完整链路","startSec":1.189,"endSec":3.25,"startFrame":35,"endFrame":98,"sceneId":"scene-03","localStartSec":1.189,"localEndSec":3.25,"globalStartSec":8.322,"globalEndSec":10.383,"globalStartFrame":250,"globalEndFrame":312}],"counterTarget":72,"workflowSteps":[],"hudStep":-1,"cams":[{"t":0,"fx":0.5,"fy":0.5,"z":1.14},{"t":0.8,"fx":0.5,"fy":0.5,"z":1}],"loupe":null,"avatarClip":null,"avatarLayout":""},{"id":"scene-04","idx":3,"layout":"app-focus-shot","transition":"glitch-cut","kenBurns":"hold","vfx":"grid+scan","startFrame":336,"endFrame":427,"startSec":11.2,"endSec":14.233333333333333,"durFrames":91,"durSec":3.033333333333333,"narration":"四大模型协议接入，客户端配置一键同步！","subtitles":[{"index":1,"text":"四大模型协议接入","startSec":0.22,"endSec":1.37,"startFrame":6,"endFrame":42,"sceneId":"scene-04","localStartSec":0.22,"localEndSec":1.37,"globalStartSec":11.42,"globalEndSec":12.57,"globalStartFrame":343,"globalEndFrame":377},{"index":2,"text":"客户端配置一键同步","startSec":1.37,"endSec":2.663,"startFrame":41,"endFrame":80,"sceneId":"scene-04","localStartSec":1.37,"localEndSec":2.663,"globalStartSec":12.57,"globalEndSec":13.863,"globalStartFrame":377,"globalEndFrame":416}],"counterTarget":96,"workflowSteps":[],"hudStep":-1,"cams":[{"t":0,"fx":0.5,"fy":0.5,"z":1},{"t":0.7,"fx":0.5,"fy":0.5,"z":1}],"loupe":null,"avatarClip":null,"avatarLayout":""},{"id":"scene-05","idx":4,"layout":"workflow-steps","transition":"cut","kenBurns":"zoom-in","vfx":"radial-speedlines","startFrame":427,"endFrame":534,"startSec":14.233333333333333,"endSec":17.8,"durFrames":107,"durSec":3.566666666666667,"narration":"代码先过严格编译，最多三轮自动修错！","subtitles":[{"index":1,"text":"先过严格编译","startSec":0.22,"endSec":1.299,"startFrame":6,"endFrame":39,"sceneId":"scene-05","localStartSec":0.22,"localEndSec":1.299,"globalStartSec":14.453,"globalEndSec":15.532,"globalStartFrame":434,"globalEndFrame":466},{"index":2,"text":"最多三轮自动修错","startSec":1.299,"endSec":2.992,"startFrame":38,"endFrame":90,"sceneId":"scene-05","localStartSec":1.299,"localEndSec":2.992,"globalStartSec":15.532,"globalEndSec":17.225,"globalStartFrame":466,"globalEndFrame":517}],"counterTarget":120,"workflowSteps":[],"hudStep":-1,"cams":[{"t":0,"fx":0.5,"fy":0.5,"z":1},{"t":0.8,"fx":0.5,"fy":0.48,"z":1.1}],"loupe":null,"avatarClip":null,"avatarLayout":""},{"id":"scene-06","idx":5,"layout":"workflow-steps","transition":"light-wipe","kenBurns":"hold","vfx":"3d-depth+sweep","startFrame":534,"endFrame":656,"startSec":17.8,"endSec":21.866666666666667,"durFrames":122,"durSec":4.066666666666666,"narration":"素材批量入库，提词自拍也在同一工作台！","subtitles":[{"index":1,"text":"素材批量入库","startSec":0.22,"endSec":1.289,"startFrame":6,"endFrame":39,"sceneId":"scene-06","localStartSec":0.22,"localEndSec":1.289,"globalStartSec":18.02,"globalEndSec":19.089,"globalStartFrame":541,"globalEndFrame":573},{"index":2,"text":"提词自拍也在同一工作台","startSec":1.289,"endSec":3.42,"startFrame":38,"endFrame":103,"sceneId":"scene-06","localStartSec":1.289,"localEndSec":3.42,"globalStartSec":19.089,"globalEndSec":21.22,"globalStartFrame":573,"globalEndFrame":637}],"counterTarget":144,"workflowSteps":[],"hudStep":-1,"cams":[{"t":0,"fx":0.5,"fy":0.5,"z":1},{"t":0.8,"fx":0.5,"fy":0.5,"z":1}],"loupe":null,"avatarClip":null,"avatarLayout":""},{"id":"scene-07","idx":6,"layout":"compare-dual","transition":"slash-wipe","kenBurns":"zoom-in","vfx":"sparks+shockwave","startFrame":656,"endFrame":763,"startSec":21.866666666666667,"endSec":25.433333333333334,"durFrames":107,"durSec":3.566666666666667,"narration":"双引擎真正逐帧渲染，动画不靠录屏！","subtitles":[{"index":1,"text":"双引擎真正逐帧渲染","startSec":0.22,"endSec":1.941,"startFrame":6,"endFrame":59,"sceneId":"scene-07","localStartSec":0.22,"localEndSec":1.941,"globalStartSec":22.087,"globalEndSec":23.808,"globalStartFrame":663,"globalEndFrame":714},{"index":2,"text":"动画不靠录屏","startSec":1.941,"endSec":3.054,"startFrame":58,"endFrame":92,"sceneId":"scene-07","localStartSec":1.941,"localEndSec":3.054,"globalStartSec":23.808,"globalEndSec":24.921,"globalStartFrame":714,"globalEndFrame":748}],"counterTarget":168,"workflowSteps":[],"hudStep":-1,"cams":[{"t":0,"fx":0.5,"fy":0.5,"z":1},{"t":0.65,"fx":0.5,"fy":0.5,"z":1.08}],"loupe":null,"avatarClip":null,"avatarLayout":""},{"id":"scene-08","idx":7,"layout":"workflow-steps","transition":"glitch-cut","kenBurns":"pan-right","vfx":"halftone+glitch","startFrame":763,"endFrame":870,"startSec":25.433333333333334,"endSec":29,"durFrames":107,"durSec":3.566666666666667,"narration":"模型分批逐镜写代码，让动效跟着内容走！","subtitles":[{"index":1,"text":"模型分批逐镜写代码","startSec":0.22,"endSec":1.565,"startFrame":6,"endFrame":47,"sceneId":"scene-08","localStartSec":0.22,"localEndSec":1.565,"globalStartSec":25.653,"globalEndSec":26.998,"globalStartFrame":770,"globalEndFrame":810},{"index":2,"text":"让动效跟着内容走","startSec":1.565,"endSec":3.012,"startFrame":46,"endFrame":91,"sceneId":"scene-08","localStartSec":1.565,"localEndSec":3.012,"globalStartSec":26.998,"globalEndSec":28.445,"globalStartFrame":810,"globalEndFrame":853}],"counterTarget":192,"workflowSteps":[],"hudStep":-1,"cams":[{"t":0,"fx":0.44,"fy":0.5,"z":1},{"t":0.8,"fx":0.56,"fy":0.5,"z":1.06}],"loupe":null,"avatarClip":null,"avatarLayout":""},{"id":"scene-09","idx":8,"layout":"narrative-diorama","transition":"zoom-punch","kenBurns":"pan-right","vfx":"grid+scan","startFrame":870,"endFrame":977,"startSec":29,"endSec":32.56666666666667,"durFrames":107,"durSec":3.566666666666667,"narration":"浏览器逐帧抓取，分段缓存接住渲染链路！","subtitles":[{"index":1,"text":"浏览器逐帧抓取","startSec":0.22,"endSec":1.359,"startFrame":6,"endFrame":41,"sceneId":"scene-09","localStartSec":0.22,"localEndSec":1.359,"globalStartSec":29.22,"globalEndSec":30.359,"globalStartFrame":877,"globalEndFrame":911},{"index":2,"text":"分段缓存接住渲染链路","startSec":1.359,"endSec":3.188,"startFrame":40,"endFrame":96,"sceneId":"scene-09","localStartSec":1.359,"localEndSec":3.188,"globalStartSec":30.359,"globalEndSec":32.188,"globalStartFrame":911,"globalEndFrame":966}],"counterTarget":216,"workflowSteps":[],"hudStep":-1,"cams":[{"t":0,"fx":0.42,"fy":0.5,"z":1},{"t":0.8,"fx":0.58,"fy":0.5,"z":1.05}],"loupe":null,"avatarClip":null,"avatarLayout":""},{"id":"scene-10","idx":9,"layout":"app-focus-shot","transition":"flash-cut","kenBurns":"hold","vfx":"radial-speedlines","startFrame":977,"endFrame":1083,"startSec":32.56666666666667,"endSec":36.1,"durFrames":106,"durSec":3.533333333333333,"narration":"三种配乐六套配色，配音卡点自由切换！","subtitles":[{"index":1,"text":"三种配乐六套配色","startSec":0.22,"endSec":1.695,"startFrame":6,"endFrame":51,"sceneId":"scene-10","localStartSec":0.22,"localEndSec":1.695,"globalStartSec":32.787,"globalEndSec":34.262,"globalStartFrame":984,"globalEndFrame":1028},{"index":2,"text":"配音卡点自由切换","startSec":1.695,"endSec":3.206,"startFrame":50,"endFrame":97,"sceneId":"scene-10","localStartSec":1.695,"localEndSec":3.206,"globalStartSec":34.262,"globalEndSec":35.773,"globalStartFrame":1028,"globalEndFrame":1073}],"counterTarget":240,"workflowSteps":[],"hudStep":-1,"cams":[{"t":0,"fx":0.5,"fy":0.5,"z":1},{"t":0.8,"fx":0.5,"fy":0.5,"z":1}],"loupe":null,"avatarClip":null,"avatarLayout":""},{"id":"scene-11","idx":10,"layout":"metric-dashboard","transition":"block-wipe","kenBurns":"zoom-in","vfx":"3d-depth+sweep","startFrame":1083,"endFrame":1190,"startSec":36.1,"endSec":39.666666666666664,"durFrames":107,"durSec":3.566666666666667,"narration":"实测鼓点定位高潮，半拍闪切精准踩点！","subtitles":[{"index":1,"text":"实测鼓点定位高潮","startSec":0.22,"endSec":1.583,"startFrame":6,"endFrame":48,"sceneId":"scene-11","localStartSec":0.22,"localEndSec":1.583,"globalStartSec":36.32,"globalEndSec":37.683,"globalStartFrame":1090,"globalEndFrame":1130},{"index":2,"text":"半拍闪切精准踩点","startSec":1.583,"endSec":2.946,"startFrame":47,"endFrame":89,"sceneId":"scene-11","localStartSec":1.583,"localEndSec":2.946,"globalStartSec":37.683,"globalEndSec":39.046,"globalStartFrame":1130,"globalEndFrame":1171}],"counterTarget":264,"workflowSteps":[],"hudStep":-1,"cams":[{"t":0,"fx":0.5,"fy":0.5,"z":1},{"t":0.65,"fx":0.5,"fy":0.48,"z":1.12}],"loupe":null,"avatarClip":null,"avatarLayout":""},{"id":"scene-12","idx":11,"layout":"app-focus-shot","transition":"iris-circle","kenBurns":"hold","vfx":"sparks+shockwave","startFrame":1190,"endFrame":1297,"startSec":39.666666666666664,"endSec":43.233333333333334,"durFrames":107,"durSec":3.566666666666667,"narration":"两百多种本地音色，常驻显存快速配音！","subtitles":[{"index":1,"text":"两百多种本地音色","startSec":0.22,"endSec":1.482,"startFrame":6,"endFrame":45,"sceneId":"scene-12","localStartSec":0.22,"localEndSec":1.482,"globalStartSec":39.887,"globalEndSec":41.149,"globalStartFrame":1197,"globalEndFrame":1234},{"index":2,"text":"常驻显存快速配音","startSec":1.482,"endSec":3.011,"startFrame":44,"endFrame":91,"sceneId":"scene-12","localStartSec":1.482,"localEndSec":3.011,"globalStartSec":41.149,"globalEndSec":42.678,"globalStartFrame":1234,"globalEndFrame":1280}],"counterTarget":288,"workflowSteps":[],"hudStep":-1,"cams":[{"t":0,"fx":0.5,"fy":0.5,"z":1},{"t":0.8,"fx":0.5,"fy":0.5,"z":1}],"loupe":null,"avatarClip":null,"avatarLayout":""},{"id":"scene-13","idx":12,"layout":"workflow-steps","transition":"light-wipe","kenBurns":"hold","vfx":"halftone+glitch","startFrame":1297,"endFrame":1404,"startSec":43.233333333333334,"endSec":46.8,"durFrames":107,"durSec":3.566666666666667,"narration":"录制上传再试听，三步建立个人声音分身！","subtitles":[{"index":1,"text":"录制上传再试听","startSec":0.22,"endSec":1.285,"startFrame":6,"endFrame":39,"sceneId":"scene-13","localStartSec":0.22,"localEndSec":1.285,"globalStartSec":43.453,"globalEndSec":44.518,"globalStartFrame":1304,"globalEndFrame":1336},{"index":2,"text":"三步建立个人声音分身","startSec":1.285,"endSec":3.052,"startFrame":38,"endFrame":92,"sceneId":"scene-13","localStartSec":1.285,"localEndSec":3.052,"globalStartSec":44.518,"globalEndSec":46.285,"globalStartFrame":1336,"globalEndFrame":1389}],"counterTarget":312,"workflowSteps":[],"hudStep":-1,"cams":[{"t":0,"fx":0.5,"fy":0.5,"z":1},{"t":0.75,"fx":0.5,"fy":0.5,"z":1}],"loupe":null,"avatarClip":null,"avatarLayout":""},{"id":"scene-14","idx":13,"layout":"split-wipe-compare","transition":"slash-wipe","kenBurns":"hold","vfx":"grid+scan","startFrame":1404,"endFrame":1510,"startSec":46.8,"endSec":50.333333333333336,"durFrames":106,"durSec":3.533333333333333,"narration":"透明通道数字人，让分身直接融入画面！","subtitles":[{"index":1,"text":"透明通道数字人","startSec":0.22,"endSec":1.309,"startFrame":6,"endFrame":40,"sceneId":"scene-14","localStartSec":0.22,"localEndSec":1.309,"globalStartSec":47.02,"globalEndSec":48.109,"globalStartFrame":1411,"globalEndFrame":1443},{"index":2,"text":"让分身直接融入画面","startSec":1.309,"endSec":2.955,"startFrame":39,"endFrame":89,"sceneId":"scene-14","localStartSec":1.309,"localEndSec":2.955,"globalStartSec":48.109,"globalEndSec":49.755,"globalStartFrame":1443,"globalEndFrame":1493}],"counterTarget":336,"workflowSteps":[],"hudStep":-1,"cams":[{"t":0,"fx":0.5,"fy":0.5,"z":1},{"t":0.8,"fx":0.5,"fy":0.5,"z":1}],"loupe":null,"avatarClip":null,"avatarLayout":""},{"id":"scene-15","idx":14,"layout":"workflow-steps","transition":"cut","kenBurns":"zoom-in","vfx":"radial-speedlines","startFrame":1510,"endFrame":1617,"startSec":50.333333333333336,"endSec":53.9,"durFrames":107,"durSec":3.566666666666667,"narration":"逐句实测配音时长，再把帧数准确回填！","subtitles":[{"index":1,"text":"逐句实测配音时长","startSec":0.22,"endSec":1.493,"startFrame":6,"endFrame":45,"sceneId":"scene-15","localStartSec":0.22,"localEndSec":1.493,"globalStartSec":50.553,"globalEndSec":51.826,"globalStartFrame":1517,"globalEndFrame":1555},{"index":2,"text":"再把帧数准确回填","startSec":1.493,"endSec":3.008,"startFrame":44,"endFrame":91,"sceneId":"scene-15","localStartSec":1.493,"localEndSec":3.008,"globalStartSec":51.826,"globalEndSec":53.341,"globalStartFrame":1555,"globalEndFrame":1600}],"counterTarget":360,"workflowSteps":[],"hudStep":-1,"cams":[{"t":0,"fx":0.5,"fy":0.5,"z":1},{"t":0.8,"fx":0.5,"fy":0.52,"z":1.1}],"loupe":null,"avatarClip":null,"avatarLayout":""},{"id":"scene-16","idx":15,"layout":"metric-dashboard","transition":"zoom-punch","kenBurns":"zoom-in","vfx":"3d-depth+sweep","startFrame":1617,"endFrame":1724,"startSec":53.9,"endSec":57.46666666666667,"durFrames":107,"durSec":3.566666666666667,"narration":"人声一出音乐让位，重击音效照样有力！","subtitles":[{"index":1,"text":"人声一出音乐让位","startSec":0.22,"endSec":1.432,"startFrame":6,"endFrame":43,"sceneId":"scene-16","localStartSec":0.22,"localEndSec":1.432,"globalStartSec":54.12,"globalEndSec":55.332,"globalStartFrame":1624,"globalEndFrame":1660},{"index":2,"text":"重击音效照样有力","startSec":1.432,"endSec":2.919,"startFrame":42,"endFrame":88,"sceneId":"scene-16","localStartSec":1.432,"localEndSec":2.919,"globalStartSec":55.332,"globalEndSec":56.819,"globalStartFrame":1660,"globalEndFrame":1705}],"counterTarget":384,"workflowSteps":[],"hudStep":-1,"cams":[{"t":0,"fx":0.5,"fy":0.5,"z":1},{"t":0.75,"fx":0.5,"fy":0.5,"z":1.08}],"loupe":null,"avatarClip":null,"avatarLayout":""},{"id":"scene-17","idx":16,"layout":"app-focus-shot","transition":"block-wipe","kenBurns":"hold","vfx":"3d-depth+sweep","startFrame":1724,"endFrame":1831,"startSec":57.46666666666667,"endSec":61.03333333333333,"durFrames":107,"durSec":3.566666666666667,"narration":"哪幕不满意直接说，重写重配不用全片重来！","subtitles":[{"index":1,"text":"哪幕不满意直接说","startSec":0.22,"endSec":1.377,"startFrame":6,"endFrame":42,"sceneId":"scene-17","localStartSec":0.22,"localEndSec":1.377,"globalStartSec":57.687,"globalEndSec":58.844,"globalStartFrame":1731,"globalEndFrame":1765},{"index":2,"text":"重写重配不用全片重来","startSec":1.377,"endSec":3.039,"startFrame":41,"endFrame":92,"sceneId":"scene-17","localStartSec":1.377,"localEndSec":3.039,"globalStartSec":58.844,"globalEndSec":60.506,"globalStartFrame":1765,"globalEndFrame":1815}],"counterTarget":24,"workflowSteps":[],"hudStep":-1,"cams":[{"t":0,"fx":0.5,"fy":0.5,"z":1},{"t":0.8,"fx":0.5,"fy":0.5,"z":1}],"loupe":null,"avatarClip":null,"avatarLayout":""},{"id":"scene-18","idx":17,"layout":"app-focus-shot","transition":"glitch-cut","kenBurns":"hold","vfx":"sparks+shockwave","startFrame":1831,"endFrame":1938,"startSec":61.03333333333333,"endSec":64.6,"durFrames":107,"durSec":3.566666666666667,"narration":"暂停恢复强停重试，任务日志全程可追！","subtitles":[{"index":1,"text":"暂停恢复强停重试","startSec":0.22,"endSec":1.549,"startFrame":6,"endFrame":47,"sceneId":"scene-18","localStartSec":0.22,"localEndSec":1.549,"globalStartSec":61.253,"globalEndSec":62.582,"globalStartFrame":1838,"globalEndFrame":1877},{"index":2,"text":"任务日志全程可追","startSec":1.549,"endSec":3.098,"startFrame":46,"endFrame":93,"sceneId":"scene-18","localStartSec":1.549,"localEndSec":3.098,"globalStartSec":62.582,"globalEndSec":64.131,"globalStartFrame":1877,"globalEndFrame":1924}],"counterTarget":48,"workflowSteps":[],"hudStep":-1,"cams":[{"t":0,"fx":0.5,"fy":0.5,"z":1},{"t":0.8,"fx":0.5,"fy":0.5,"z":1}],"loupe":null,"avatarClip":null,"avatarLayout":""},{"id":"scene-19","idx":18,"layout":"metric-dashboard","transition":"light-wipe","kenBurns":"zoom-in","vfx":"halftone+glitch","startFrame":1938,"endFrame":2044,"startSec":64.6,"endSec":68.13333333333334,"durFrames":106,"durSec":3.533333333333333,"narration":"响度黑屏遮挡先预检，发布之前少踩坑！","subtitles":[{"index":1,"text":"响度黑屏遮挡先预检","startSec":0.22,"endSec":1.696,"startFrame":6,"endFrame":51,"sceneId":"scene-19","localStartSec":0.22,"localEndSec":1.696,"globalStartSec":64.82,"globalEndSec":66.296,"globalStartFrame":1945,"globalEndFrame":1989},{"index":2,"text":"发布之前少踩坑","startSec":1.696,"endSec":3.039,"startFrame":50,"endFrame":92,"sceneId":"scene-19","localStartSec":1.696,"localEndSec":3.039,"globalStartSec":66.296,"globalEndSec":67.639,"globalStartFrame":1989,"globalEndFrame":2029}],"counterTarget":72,"workflowSteps":[],"hudStep":-1,"cams":[{"t":0,"fx":0.5,"fy":0.5,"z":1},{"t":0.8,"fx":0.5,"fy":0.5,"z":1.06}],"loupe":null,"avatarClip":null,"avatarLayout":""},{"id":"scene-20","idx":19,"layout":"card-fan-opener","transition":"iris-circle","kenBurns":"zoom-out","vfx":"grid+scan","startFrame":2044,"endFrame":2151,"startSec":68.13333333333334,"endSec":71.7,"durFrames":107,"durSec":3.566666666666667,"narration":"代码采用宽松开源协议，个人商用都免费！","subtitles":[{"index":1,"text":"代码采用宽松开源协议","startSec":0.22,"endSec":1.784,"startFrame":6,"endFrame":54,"sceneId":"scene-20","localStartSec":0.22,"localEndSec":1.784,"globalStartSec":68.353,"globalEndSec":69.917,"globalStartFrame":2051,"globalEndFrame":2098},{"index":2,"text":"个人商用都免费","startSec":1.784,"endSec":3.048,"startFrame":53,"endFrame":92,"sceneId":"scene-20","localStartSec":1.784,"localEndSec":3.048,"globalStartSec":69.917,"globalEndSec":71.181,"globalStartFrame":2098,"globalEndFrame":2135}],"counterTarget":96,"workflowSteps":[],"hudStep":-1,"cams":[{"t":0,"fx":0.5,"fy":0.5,"z":1.1},{"t":0.8,"fx":0.5,"fy":0.5,"z":1}],"loupe":null,"avatarClip":null,"avatarLayout":""},{"id":"scene-21","idx":20,"layout":"workflow-steps","transition":"flash-cut","kenBurns":"zoom-out","vfx":"radial-speedlines","startFrame":2151,"endFrame":2258,"startSec":71.7,"endSec":75.26666666666667,"durFrames":107,"durSec":3.566666666666667,"narration":"一键导出发布包，成片封面清单一起带走！","subtitles":[{"index":1,"text":"一键导出发布包","startSec":0.22,"endSec":1.294,"startFrame":6,"endFrame":39,"sceneId":"scene-21","localStartSec":0.22,"localEndSec":1.294,"globalStartSec":71.92,"globalEndSec":72.994,"globalStartFrame":2158,"globalEndFrame":2190},{"index":2,"text":"成片封面清单一起带走","startSec":1.294,"endSec":3.078,"startFrame":38,"endFrame":93,"sceneId":"scene-21","localStartSec":1.294,"localEndSec":3.078,"globalStartSec":72.994,"globalEndSec":74.778,"globalStartFrame":2190,"globalEndFrame":2243}],"counterTarget":120,"workflowSteps":[],"hudStep":-1,"cams":[{"t":0,"fx":0.5,"fy":0.5,"z":1.08},{"t":0.8,"fx":0.5,"fy":0.5,"z":1}],"loupe":null,"avatarClip":null,"avatarLayout":""},{"id":"scene-22","idx":21,"layout":"kinetic-impact","transition":"cut","kenBurns":"zoom-out","vfx":"3d-depth+sweep","startFrame":2258,"endFrame":2415,"startSec":75.26666666666667,"endSec":80.5,"durFrames":157,"durSec":5.233333333333333,"narration":"GitHub 开源仓库 Merziller 斜杠 dsh-video-workbench，点亮 Star 立即免费上手！","subtitles":[{"index":1,"text":"GitHub 开源仓库 Merziller 斜杠 dsh-video-workbench","startSec":0.22,"endSec":3.306,"startFrame":6,"endFrame":100,"sceneId":"scene-22","localStartSec":0.22,"localEndSec":3.306,"globalStartSec":75.487,"globalEndSec":78.573,"globalStartFrame":2265,"globalEndFrame":2357},{"index":2,"text":"点亮 Star 立即免费上手！","startSec":3.306,"endSec":4.889,"startFrame":99,"endFrame":147,"sceneId":"scene-22","localStartSec":3.306,"localEndSec":4.889,"globalStartSec":78.573,"globalEndSec":80.156,"globalStartFrame":2357,"globalEndFrame":2405}],"counterTarget":144,"workflowSteps":[],"hudStep":-1,"cams":[{"t":0,"fx":0.5,"fy":0.5,"z":1},{"t":0.85,"fx":0.5,"fy":0.5,"z":1}],"loupe":null,"avatarClip":null,"avatarLayout":""}]};
+    const CFG = {"fps":30,"width":1080,"height":1920,"totalFrames":1220,"totalSec":40.666666666666664,"rgbAccent":"245,158,11","rgbGold":"251,191,36","accent":"#F59E0B","accent2":"#FB7185","gold":"#FBBF24","beats":[{"time":0.0025,"strong":true,"isDrop":false,"index":0,"barIndex":1,"beatInBar":0,"energy":1.753,"accent":0},{"time":0.511,"strong":false,"isDrop":false,"index":1,"barIndex":1,"beatInBar":1,"energy":1.185,"accent":0.007},{"time":1.0195,"strong":false,"isDrop":false,"index":2,"barIndex":1,"beatInBar":2,"energy":0.268,"accent":0.007},{"time":1.5301,"strong":false,"isDrop":false,"index":3,"barIndex":1,"beatInBar":3,"energy":0.652,"accent":1.618},{"time":2.0386,"strong":true,"isDrop":false,"index":4,"barIndex":2,"beatInBar":0,"energy":0.634,"accent":1.842},{"time":2.5471,"strong":false,"isDrop":false,"index":5,"barIndex":2,"beatInBar":1,"energy":0.351,"accent":0.044},{"time":3.0555,"strong":false,"isDrop":false,"index":6,"barIndex":2,"beatInBar":2,"energy":0.16,"accent":0.042},{"time":3.5627,"strong":false,"isDrop":false,"index":7,"barIndex":2,"beatInBar":3,"energy":0.62,"accent":1.248},{"time":4.0696,"strong":true,"isDrop":false,"index":8,"barIndex":3,"beatInBar":0,"energy":1.386,"accent":5.515},{"time":4.5797,"strong":false,"isDrop":false,"index":9,"barIndex":3,"beatInBar":1,"energy":1.181,"accent":0.059},{"time":5.0881,"strong":false,"isDrop":false,"index":10,"barIndex":3,"beatInBar":2,"energy":0.335,"accent":0.024},{"time":5.5966,"strong":false,"isDrop":false,"index":11,"barIndex":3,"beatInBar":3,"energy":0.625,"accent":1.664},{"time":6.1035,"strong":true,"isDrop":false,"index":12,"barIndex":4,"beatInBar":0,"energy":0.618,"accent":2.219},{"time":6.6135,"strong":false,"isDrop":false,"index":13,"barIndex":4,"beatInBar":1,"energy":0.301,"accent":0.028},{"time":7.122,"strong":false,"isDrop":false,"index":14,"barIndex":4,"beatInBar":2,"energy":0.253,"accent":0.024},{"time":7.629,"strong":false,"isDrop":false,"index":15,"barIndex":4,"beatInBar":3,"energy":0.626,"accent":1.284},{"time":8.1374,"strong":true,"isDrop":true,"index":16,"barIndex":5,"beatInBar":0,"energy":1.952,"accent":6.785},{"time":8.646,"strong":false,"isDrop":false,"index":17,"barIndex":5,"beatInBar":1,"energy":1.183,"accent":3.034},{"time":9.1552,"strong":false,"isDrop":false,"index":18,"barIndex":5,"beatInBar":2,"energy":1.941,"accent":3.919},{"time":9.6629,"strong":false,"isDrop":false,"index":19,"barIndex":5,"beatInBar":3,"energy":1.241,"accent":6.727},{"time":10.1712,"strong":true,"isDrop":false,"index":20,"barIndex":6,"beatInBar":0,"energy":1.919,"accent":6.22},{"time":10.6797,"strong":false,"isDrop":false,"index":21,"barIndex":6,"beatInBar":1,"energy":1.205,"accent":3.125},{"time":11.1882,"strong":false,"isDrop":false,"index":22,"barIndex":6,"beatInBar":2,"energy":1.839,"accent":3.462},{"time":11.6965,"strong":false,"isDrop":false,"index":23,"barIndex":6,"beatInBar":3,"energy":1.221,"accent":7.157},{"time":12.205,"strong":true,"isDrop":false,"index":24,"barIndex":7,"beatInBar":0,"energy":1.616,"accent":6.25},{"time":12.7136,"strong":false,"isDrop":false,"index":25,"barIndex":7,"beatInBar":1,"energy":1.179,"accent":3.204},{"time":13.2221,"strong":false,"isDrop":false,"index":26,"barIndex":7,"beatInBar":2,"energy":1.54,"accent":3.86},{"time":13.7305,"strong":false,"isDrop":false,"index":27,"barIndex":7,"beatInBar":3,"energy":1.227,"accent":6.658},{"time":14.2392,"strong":true,"isDrop":false,"index":28,"barIndex":8,"beatInBar":0,"energy":1.554,"accent":5.887},{"time":14.7477,"strong":false,"isDrop":false,"index":29,"barIndex":8,"beatInBar":1,"energy":1.193,"accent":2.92},{"time":15.2566,"strong":false,"isDrop":false,"index":30,"barIndex":8,"beatInBar":2,"energy":1.46,"accent":3.676},{"time":15.7646,"strong":false,"isDrop":false,"index":31,"barIndex":8,"beatInBar":3,"energy":1.231,"accent":6.866},{"time":16.2731,"strong":true,"isDrop":true,"index":32,"barIndex":9,"beatInBar":0,"energy":1.985,"accent":1.741},{"time":16.782,"strong":false,"isDrop":false,"index":33,"barIndex":9,"beatInBar":1,"energy":1.258,"accent":6.042},{"time":17.2904,"strong":false,"isDrop":false,"index":34,"barIndex":9,"beatInBar":2,"energy":1.912,"accent":3.938},{"time":17.7989,"strong":false,"isDrop":false,"index":35,"barIndex":9,"beatInBar":3,"energy":1.245,"accent":6.617},{"time":18.3068,"strong":true,"isDrop":false,"index":36,"barIndex":10,"beatInBar":0,"energy":1.902,"accent":6.245},{"time":18.8152,"strong":false,"isDrop":false,"index":37,"barIndex":10,"beatInBar":1,"energy":1.264,"accent":6.013},{"time":19.3237,"strong":false,"isDrop":false,"index":38,"barIndex":10,"beatInBar":2,"energy":1.819,"accent":3.633},{"time":19.8322,"strong":false,"isDrop":false,"index":39,"barIndex":10,"beatInBar":3,"energy":1.22,"accent":6.48},{"time":20.3406,"strong":true,"isDrop":false,"index":40,"barIndex":11,"beatInBar":0,"energy":1.596,"accent":6.563},{"time":20.8492,"strong":false,"isDrop":false,"index":41,"barIndex":11,"beatInBar":1,"energy":1.25,"accent":6.471},{"time":21.3577,"strong":false,"isDrop":false,"index":42,"barIndex":11,"beatInBar":2,"energy":1.573,"accent":3.892},{"time":21.866,"strong":false,"isDrop":false,"index":43,"barIndex":11,"beatInBar":3,"energy":1.233,"accent":6.687},{"time":22.3746,"strong":true,"isDrop":false,"index":44,"barIndex":12,"beatInBar":0,"energy":1.577,"accent":6.312},{"time":22.8832,"strong":false,"isDrop":false,"index":45,"barIndex":12,"beatInBar":1,"energy":1.241,"accent":6.084},{"time":23.3917,"strong":false,"isDrop":false,"index":46,"barIndex":12,"beatInBar":2,"energy":1.447,"accent":4.035},{"time":23.9008,"strong":false,"isDrop":false,"index":47,"barIndex":12,"beatInBar":3,"energy":1.226,"accent":6.688},{"time":24.4092,"strong":true,"isDrop":true,"index":48,"barIndex":13,"beatInBar":0,"energy":2.198,"accent":1.906},{"time":24.9177,"strong":false,"isDrop":false,"index":49,"barIndex":13,"beatInBar":1,"energy":0.692,"accent":5.143},{"time":25.4262,"strong":false,"isDrop":false,"index":50,"barIndex":13,"beatInBar":2,"energy":1.661,"accent":2.575},{"time":25.9347,"strong":false,"isDrop":false,"index":51,"barIndex":13,"beatInBar":3,"energy":0.632,"accent":6.532},{"time":26.4432,"strong":true,"isDrop":false,"index":52,"barIndex":14,"beatInBar":0,"energy":2.387,"accent":5.16},{"time":26.9516,"strong":false,"isDrop":false,"index":53,"barIndex":14,"beatInBar":1,"energy":0.808,"accent":5.098},{"time":27.4601,"strong":false,"isDrop":false,"index":54,"barIndex":14,"beatInBar":2,"energy":2.816,"accent":2.258},{"time":27.9686,"strong":false,"isDrop":false,"index":55,"barIndex":14,"beatInBar":3,"energy":0.583,"accent":6.312},{"time":28.4771,"strong":true,"isDrop":false,"index":56,"barIndex":15,"beatInBar":0,"energy":2.279,"accent":5.236},{"time":28.9855,"strong":false,"isDrop":false,"index":57,"barIndex":15,"beatInBar":1,"energy":0.725,"accent":5.036},{"time":29.4941,"strong":false,"isDrop":false,"index":58,"barIndex":15,"beatInBar":2,"energy":2.133,"accent":2.233},{"time":30.0025,"strong":false,"isDrop":false,"index":59,"barIndex":15,"beatInBar":3,"energy":0.588,"accent":6.443},{"time":30.511,"strong":true,"isDrop":false,"index":60,"barIndex":16,"beatInBar":0,"energy":2.06,"accent":4.827},{"time":31.0201,"strong":false,"isDrop":false,"index":61,"barIndex":16,"beatInBar":1,"energy":0.714,"accent":5.182},{"time":31.5286,"strong":false,"isDrop":false,"index":62,"barIndex":16,"beatInBar":2,"energy":1.692,"accent":2.519},{"time":32.0365,"strong":false,"isDrop":false,"index":63,"barIndex":16,"beatInBar":3,"energy":0.621,"accent":6.436},{"time":32.5449,"strong":true,"isDrop":false,"index":64,"barIndex":17,"beatInBar":0,"energy":2.642,"accent":1.759},{"time":33.0535,"strong":false,"isDrop":false,"index":65,"barIndex":17,"beatInBar":1,"energy":0.699,"accent":5.263},{"time":33.5623,"strong":false,"isDrop":false,"index":66,"barIndex":17,"beatInBar":2,"energy":2.1,"accent":2.715},{"time":34.0704,"strong":false,"isDrop":false,"index":67,"barIndex":17,"beatInBar":3,"energy":0.619,"accent":6.644},{"time":34.5789,"strong":true,"isDrop":false,"index":68,"barIndex":18,"beatInBar":0,"energy":2.358,"accent":5.188},{"time":35.0872,"strong":false,"isDrop":false,"index":69,"barIndex":18,"beatInBar":1,"energy":0.802,"accent":5.092},{"time":35.5957,"strong":false,"isDrop":false,"index":70,"barIndex":18,"beatInBar":2,"energy":2.54,"accent":2.394},{"time":36.104,"strong":false,"isDrop":false,"index":71,"barIndex":18,"beatInBar":3,"energy":0.58,"accent":6.513},{"time":36.6125,"strong":true,"isDrop":false,"index":72,"barIndex":19,"beatInBar":0,"energy":2.611,"accent":4.161},{"time":37.1208,"strong":false,"isDrop":false,"index":73,"barIndex":19,"beatInBar":1,"energy":1.262,"accent":6.288},{"time":37.6292,"strong":false,"isDrop":false,"index":74,"barIndex":19,"beatInBar":2,"energy":1.858,"accent":3.294},{"time":38.1377,"strong":false,"isDrop":false,"index":75,"barIndex":19,"beatInBar":3,"energy":1.346,"accent":6.924},{"time":38.6462,"strong":true,"isDrop":false,"index":76,"barIndex":20,"beatInBar":0,"energy":1.579,"accent":6.001},{"time":39.1547,"strong":false,"isDrop":false,"index":77,"barIndex":20,"beatInBar":1,"energy":1.23,"accent":6.261},{"time":39.6631,"strong":false,"isDrop":false,"index":78,"barIndex":20,"beatInBar":2,"energy":1.488,"accent":3.536},{"time":40.1716,"strong":false,"isDrop":false,"index":79,"barIndex":20,"beatInBar":3,"energy":1.358,"accent":6.989},{"time":40.6801,"strong":true,"isDrop":false,"index":80,"barIndex":21,"beatInBar":0,"energy":1.959,"accent":6.075},{"time":41.1885,"strong":false,"isDrop":false,"index":81,"barIndex":21,"beatInBar":1,"energy":1.183,"accent":0.048},{"time":41.6971,"strong":false,"isDrop":false,"index":82,"barIndex":21,"beatInBar":2,"energy":0.226,"accent":0.052},{"time":42.2047,"strong":false,"isDrop":false,"index":83,"barIndex":21,"beatInBar":3,"energy":0.241,"accent":0.04},{"time":42.7142,"strong":true,"isDrop":false,"index":84,"barIndex":22,"beatInBar":0,"energy":0.673,"accent":4.194},{"time":43.2226,"strong":false,"isDrop":false,"index":85,"barIndex":22,"beatInBar":1,"energy":0,"accent":0}],"narrationMode":"subtitle-mv","audioProfile":{"profileName":"朔风铁骑·汉旌雷鼓","sampleRateHz":48000,"beatCutIntensity":"high","cameraBeatIntensity":0.95,"targetLufs":-14.5,"bgmDuckRatio":2.6,"duckingEnabled":false,"voiceTrackEnabled":false,"sfxMix":"保留原BGM起音与高潮结构 音效短促叠加 不以旁白触发压低配乐","sfxPalette":{"opener":["hit","shimmer_swell"],"drop":["sub_drop","crash_cym","hit"],"action":["whoosh","slash","swoosh"],"data":["counter","tick","stamp"],"neutral":["whoosh","pop_soft"],"internal":["sparkle","bell_warm"],"preCut":["riser","suck"]}},"visual3dMode":"auto","avatarClip":null,"avatarLayout":"pip-br","timeline":[{"id":"scene-01","idx":0,"layout":"freeform-stage","threePreset":"orbital-core","transition":"cut","kenBurns":"zoom-out","vfx":"3d-depth+sweep","startFrame":0,"endFrame":61,"startSec":0,"endSec":2.033333333333333,"durFrames":61,"durSec":2.033333333333333,"narration":"把一卷代码放上银幕","accentWords":["代码","银幕"],"cameraKeyframes":[],"actionMode":"clean","actionEvents":[],"subtitles":[{"index":1,"text":"把一卷代码放上银幕","startSec":0,"endSec":2.033,"startFrame":0,"endFrame":61,"sceneId":"scene-01","localStartSec":0,"localEndSec":2.033,"globalStartSec":0,"globalEndSec":2.033,"globalStartFrame":0,"globalEndFrame":61}],"counterTarget":24,"workflowSteps":[],"hudStep":-1,"cams":[],"loupe":null,"avatarClip":null,"avatarLayout":""},{"id":"scene-02","idx":1,"layout":"app-focus-shot","threePreset":"cyber-terrain","transition":"cut","kenBurns":"zoom-out","vfx":"sparks+shockwave","startFrame":61,"endFrame":122,"startSec":2.033333333333333,"endSec":4.066666666666666,"durFrames":61,"durSec":2.033333333333333,"narration":"4名智能体接力出片","accentWords":["4名智能体","接力"],"cameraKeyframes":[],"actionMode":"clean","actionEvents":[],"subtitles":[{"index":1,"text":"4名智能体接力出片","startSec":0,"endSec":2.033,"startFrame":0,"endFrame":61,"sceneId":"scene-02","localStartSec":0,"localEndSec":2.033,"globalStartSec":2.033,"globalEndSec":4.067,"globalStartFrame":61,"globalEndFrame":122}],"counterTarget":48,"workflowSteps":[],"hudStep":-1,"cams":[{"t":0,"fx":0.5,"fy":0.5,"z":1.03},{"t":0.35,"fx":0.48,"fy":0.46,"z":1.24},{"t":0.86,"fx":0.5,"fy":0.5,"z":1.06}],"loupe":null,"avatarClip":null,"avatarLayout":""},{"id":"scene-03","idx":2,"layout":"freeform-stage","threePreset":"particle-vortex","transition":"zoom-punch","kenBurns":"pan-down","vfx":"halftone+glitch","startFrame":122,"endFrame":183,"startSec":4.066666666666666,"endSec":6.1,"durFrames":61,"durSec":2.033333333333333,"narration":"23个插件听令入阵","accentWords":["23个插件"],"cameraKeyframes":[],"actionMode":"clean","actionEvents":[],"subtitles":[{"index":1,"text":"23个插件听令入阵","startSec":0,"endSec":2.033,"startFrame":0,"endFrame":61,"sceneId":"scene-03","localStartSec":0,"localEndSec":2.033,"globalStartSec":4.067,"globalEndSec":6.1,"globalStartFrame":122,"globalEndFrame":183}],"counterTarget":72,"workflowSteps":[],"hudStep":-1,"cams":[],"loupe":null,"avatarClip":null,"avatarLayout":""},{"id":"scene-04","idx":3,"layout":"app-focus-shot","threePreset":"floating-monoliths","transition":"slash-wipe","kenBurns":"pan-right","vfx":"grid+scan","startFrame":183,"endFrame":244,"startSec":6.1,"endSec":8.133333333333333,"durFrames":61,"durSec":2.033333333333333,"narration":"4种协议都能接入","accentWords":["4种协议"],"cameraKeyframes":[],"actionMode":"clean","actionEvents":[{"frame":0,"kind":"slash_sweep","intensity":0.55}],"subtitles":[{"index":1,"text":"4种协议都能接入","startSec":0,"endSec":2.033,"startFrame":0,"endFrame":61,"sceneId":"scene-04","localStartSec":0,"localEndSec":2.033,"globalStartSec":6.1,"globalEndSec":8.133,"globalStartFrame":183,"globalEndFrame":244}],"counterTarget":96,"workflowSteps":[],"hudStep":-1,"cams":[],"loupe":null,"avatarClip":null,"avatarLayout":""},{"id":"scene-05","idx":4,"layout":"app-focus-shot","threePreset":"chrono-helix","transition":"flash-cut","kenBurns":"zoom-in","vfx":"radial-speedlines","startFrame":244,"endFrame":305,"startSec":8.133333333333333,"endSec":10.166666666666666,"durFrames":61,"durSec":2.033333333333333,"narration":"整库素材随卷入场","accentWords":["整库素材"],"cameraKeyframes":[],"actionMode":"cavalry","actionEvents":[{"frame":0,"kind":"war_drum","intensity":0.7},{"frame":0,"kind":"horse_gallop","intensity":0.5},{"frame":0,"kind":"hoof","intensity":0.62},{"frame":15,"kind":"hoof","intensity":0.48},{"frame":31,"kind":"hoof","intensity":0.48},{"frame":46,"kind":"hoof","intensity":0.48}],"subtitles":[{"index":1,"text":"整库素材随卷入场","startSec":0,"endSec":2.033,"startFrame":0,"endFrame":61,"sceneId":"scene-05","localStartSec":0,"localEndSec":2.033,"globalStartSec":8.133,"globalEndSec":10.167,"globalStartFrame":244,"globalEndFrame":305}],"counterTarget":120,"workflowSteps":[],"hudStep":-1,"cams":[],"loupe":null,"avatarClip":null,"avatarLayout":""},{"id":"scene-06","idx":5,"layout":"freeform-stage","threePreset":"matrix-cubes","transition":"slash-wipe","kenBurns":"zoom-in","vfx":"3d-depth+sweep","startFrame":305,"endFrame":366,"startSec":10.166666666666666,"endSec":12.2,"durFrames":61,"durSec":2.033333333333333,"narration":"AI逐镜写下动效","accentWords":["逐镜","动效"],"cameraKeyframes":[],"actionMode":"clean","actionEvents":[],"subtitles":[{"index":1,"text":"AI逐镜写下动效","startSec":0,"endSec":2.033,"startFrame":0,"endFrame":61,"sceneId":"scene-06","localStartSec":0,"localEndSec":2.033,"globalStartSec":10.167,"globalEndSec":12.2,"globalStartFrame":305,"globalEndFrame":366}],"counterTarget":144,"workflowSteps":[],"hudStep":-1,"cams":[],"loupe":null,"avatarClip":null,"avatarLayout":""},{"id":"scene-07","idx":6,"layout":"freeform-stage","threePreset":"orbital-core","transition":"cut","kenBurns":"zoom-in","vfx":"sparks+shockwave","startFrame":366,"endFrame":427,"startSec":12.2,"endSec":14.233333333333333,"durFrames":61,"durSec":2.033333333333333,"narration":"编译报错最多修3轮","accentWords":["最多","3轮"],"cameraKeyframes":[],"actionMode":"clean","actionEvents":[],"subtitles":[{"index":1,"text":"编译报错最多修3轮","startSec":0,"endSec":2.033,"startFrame":0,"endFrame":61,"sceneId":"scene-07","localStartSec":0,"localEndSec":2.033,"globalStartSec":12.2,"globalEndSec":14.233,"globalStartFrame":366,"globalEndFrame":427}],"counterTarget":168,"workflowSteps":[],"hudStep":-1,"cams":[],"loupe":null,"avatarClip":null,"avatarLayout":""},{"id":"scene-08","idx":7,"layout":"freeform-stage","threePreset":"cyber-terrain","transition":"zoom-punch","kenBurns":"zoom-out","vfx":"halftone+glitch","startFrame":427,"endFrame":488,"startSec":14.233333333333333,"endSec":16.266666666666666,"durFrames":61,"durSec":2.033333333333333,"narration":"双引擎各自逐帧成像","accentWords":["双引擎","逐帧"],"cameraKeyframes":[],"actionMode":"cavalry","actionEvents":[{"frame":0,"kind":"war_drum","intensity":0.7},{"frame":0,"kind":"horse_gallop","intensity":0.5},{"frame":0,"kind":"hoof","intensity":0.62},{"frame":15,"kind":"hoof","intensity":0.48},{"frame":31,"kind":"hoof","intensity":0.48},{"frame":46,"kind":"hoof","intensity":0.48}],"subtitles":[{"index":1,"text":"双引擎各自逐帧成像","startSec":0,"endSec":2.033,"startFrame":0,"endFrame":61,"sceneId":"scene-08","localStartSec":0,"localEndSec":2.033,"globalStartSec":14.233,"globalEndSec":16.267,"globalStartFrame":427,"globalEndFrame":488}],"counterTarget":192,"workflowSteps":[],"hudStep":-1,"cams":[{"t":0,"fx":0.5,"fy":0.5,"z":1.03},{"t":0.35,"fx":0.48,"fy":0.46,"z":1.24},{"t":0.86,"fx":0.5,"fy":0.5,"z":1.06}],"loupe":null,"avatarClip":null,"avatarLayout":""},{"id":"scene-09","idx":8,"layout":"freeform-stage","threePreset":"particle-vortex","transition":"flash-cut","kenBurns":"pan-down","vfx":"grid+scan","startFrame":488,"endFrame":500,"startSec":16.266666666666666,"endSec":16.666666666666668,"durFrames":12,"durSec":0.4,"narration":"马蹄悬在这一帧","accentWords":["这一帧"],"cameraKeyframes":[],"actionMode":"cavalry","actionEvents":[{"frame":0,"kind":"horse_gallop","intensity":0.5},{"frame":0,"kind":"hoof","intensity":0.62}],"subtitles":[{"index":1,"text":"马蹄悬在这一帧","startSec":0,"endSec":0.267,"startFrame":0,"endFrame":9,"sceneId":"scene-09","localStartSec":0,"localEndSec":0.267,"globalStartSec":16.267,"globalEndSec":16.533,"globalStartFrame":488,"globalEndFrame":497}],"counterTarget":216,"workflowSteps":[],"hudStep":-1,"cams":[],"loupe":null,"avatarClip":null,"avatarLayout":""},{"id":"scene-10","idx":9,"layout":"freeform-stage","threePreset":"floating-monoliths","transition":"slash-wipe","kenBurns":"pan-right","vfx":"radial-speedlines","startFrame":496,"endFrame":508,"startSec":16.533333333333335,"endSec":16.933333333333334,"durFrames":12,"durSec":0.4,"narration":"帧格分段收入缓存","accentWords":["分段","缓存"],"cameraKeyframes":[],"actionMode":"clean","actionEvents":[],"subtitles":[{"index":1,"text":"帧格分段收入缓存","startSec":0,"endSec":0.267,"startFrame":0,"endFrame":9,"sceneId":"scene-10","localStartSec":0,"localEndSec":0.267,"globalStartSec":16.533,"globalEndSec":16.8,"globalStartFrame":496,"globalEndFrame":505}],"counterTarget":240,"workflowSteps":[],"hudStep":-1,"cams":[],"loupe":null,"avatarClip":null,"avatarLayout":""},{"id":"scene-11","idx":10,"layout":"app-focus-shot","threePreset":"chrono-helix","transition":"cut","kenBurns":"zoom-in","vfx":"3d-depth+sweep","startFrame":504,"endFrame":549,"startSec":16.8,"endSec":18.3,"durFrames":45,"durSec":1.5,"narration":"让代码写出配乐","accentWords":["代码","配乐"],"cameraKeyframes":[],"actionMode":"clean","actionEvents":[],"subtitles":[{"index":1,"text":"让代码写出配乐","startSec":0,"endSec":1.5,"startFrame":0,"endFrame":45,"sceneId":"scene-11","localStartSec":0,"localEndSec":1.5,"globalStartSec":16.8,"globalEndSec":18.3,"globalStartFrame":504,"globalEndFrame":549}],"counterTarget":264,"workflowSteps":[],"hudStep":-1,"cams":[],"loupe":null,"avatarClip":null,"avatarLayout":""},{"id":"scene-12","idx":11,"layout":"freeform-stage","threePreset":"matrix-cubes","transition":"slash-wipe","kenBurns":"zoom-in","vfx":"sparks+shockwave","startFrame":549,"endFrame":610,"startSec":18.3,"endSec":20.333333333333332,"durFrames":61,"durSec":2.033333333333333,"narration":"只留人影不留底色","accentWords":["人影","底色"],"cameraKeyframes":[],"actionMode":"clean","actionEvents":[{"frame":0,"kind":"slash_sweep","intensity":0.55}],"subtitles":[{"index":1,"text":"只留人影不留底色","startSec":0,"endSec":2.033,"startFrame":0,"endFrame":61,"sceneId":"scene-12","localStartSec":0,"localEndSec":2.033,"globalStartSec":18.3,"globalEndSec":20.333,"globalStartFrame":549,"globalEndFrame":610}],"counterTarget":288,"workflowSteps":[],"hudStep":-1,"cams":[],"loupe":null,"avatarClip":null,"avatarLayout":""},{"id":"scene-13","idx":12,"layout":"freeform-stage","threePreset":"orbital-core","transition":"zoom-punch","kenBurns":"zoom-in","vfx":"halftone+glitch","startFrame":610,"endFrame":671,"startSec":20.333333333333332,"endSec":22.366666666666667,"durFrames":61,"durSec":2.033333333333333,"narration":"先听鼓点再落镜","accentWords":["鼓点","落镜"],"cameraKeyframes":[],"actionMode":"clean","actionEvents":[],"subtitles":[{"index":1,"text":"先听鼓点再落镜","startSec":0,"endSec":2.033,"startFrame":0,"endFrame":61,"sceneId":"scene-13","localStartSec":0,"localEndSec":2.033,"globalStartSec":20.333,"globalEndSec":22.367,"globalStartFrame":610,"globalEndFrame":671}],"counterTarget":312,"workflowSteps":[],"hudStep":-1,"cams":[],"loupe":null,"avatarClip":null,"avatarLayout":""},{"id":"scene-14","idx":13,"layout":"freeform-stage","threePreset":"cyber-terrain","transition":"zoom-punch","kenBurns":"zoom-out","vfx":"grid+scan","startFrame":671,"endFrame":686,"startSec":22.366666666666667,"endSec":22.866666666666667,"durFrames":15,"durSec":0.5,"narration":"鼓槌落下切近景","accentWords":["鼓槌","近景"],"cameraKeyframes":[],"actionMode":"drop-impact","actionEvents":[{"frame":0,"kind":"heavy_impact","intensity":0.9}],"subtitles":[{"index":1,"text":"鼓槌落下切近景","startSec":0,"endSec":0.5,"startFrame":0,"endFrame":15,"sceneId":"scene-14","localStartSec":0,"localEndSec":0.5,"globalStartSec":22.367,"globalEndSec":22.867,"globalStartFrame":671,"globalEndFrame":686}],"counterTarget":336,"workflowSteps":[],"hudStep":-1,"cams":[{"t":0,"fx":0.5,"fy":0.5,"z":1.03},{"t":0.35,"fx":0.48,"fy":0.46,"z":1.24},{"t":0.86,"fx":0.5,"fy":0.5,"z":1.06}],"loupe":null,"avatarClip":null,"avatarLayout":""},{"id":"scene-15","idx":14,"layout":"freeform-stage","threePreset":"particle-vortex","transition":"slash-wipe","kenBurns":"pan-down","vfx":"radial-speedlines","startFrame":686,"endFrame":698,"startSec":22.866666666666667,"endSec":23.266666666666666,"durFrames":12,"durSec":0.4,"narration":"只用0.5拍换景","accentWords":["0.5拍"],"cameraKeyframes":[],"actionMode":"cavalry","actionEvents":[{"frame":0,"kind":"war_drum","intensity":0.7},{"frame":0,"kind":"horse_gallop","intensity":0.5},{"frame":0,"kind":"hoof","intensity":0.48}],"subtitles":[{"index":1,"text":"只用0.5拍换景","startSec":0,"endSec":0.267,"startFrame":0,"endFrame":9,"sceneId":"scene-15","localStartSec":0,"localEndSec":0.267,"globalStartSec":22.867,"globalEndSec":23.133,"globalStartFrame":686,"globalEndFrame":695}],"counterTarget":360,"workflowSteps":[],"hudStep":-1,"cams":[],"loupe":null,"avatarClip":null,"avatarLayout":""},{"id":"scene-16","idx":15,"layout":"app-focus-shot","threePreset":"floating-monoliths","transition":"cut","kenBurns":"pan-right","vfx":"3d-depth+sweep","startFrame":694,"endFrame":732,"startSec":23.133333333333333,"endSec":24.4,"durFrames":38,"durSec":1.2666666666666666,"narration":"204+种音色任你挑","accentWords":["204+种音色"],"cameraKeyframes":[],"actionMode":"clean","actionEvents":[],"subtitles":[{"index":1,"text":"204+种音色任你挑","startSec":0,"endSec":1.267,"startFrame":0,"endFrame":39,"sceneId":"scene-16","localStartSec":0,"localEndSec":1.267,"globalStartSec":23.133,"globalEndSec":24.4,"globalStartFrame":694,"globalEndFrame":733}],"counterTarget":384,"workflowSteps":[],"hudStep":-1,"cams":[],"loupe":null,"avatarClip":null,"avatarLayout":""},{"id":"scene-17","idx":16,"layout":"freeform-stage","threePreset":"chrono-helix","transition":"slash-wipe","kenBurns":"zoom-in","vfx":"sparks+shockwave","startFrame":732,"endFrame":793,"startSec":24.4,"endSec":26.433333333333334,"durFrames":61,"durSec":2.033333333333333,"narration":"人声起时配乐退后","accentWords":["人声","配乐退后"],"cameraKeyframes":[],"actionMode":"clean","actionEvents":[],"subtitles":[{"index":1,"text":"人声起时配乐退后","startSec":0,"endSec":2.033,"startFrame":0,"endFrame":61,"sceneId":"scene-17","localStartSec":0,"localEndSec":2.033,"globalStartSec":24.4,"globalEndSec":26.433,"globalStartFrame":732,"globalEndFrame":793}],"counterTarget":408,"workflowSteps":[],"hudStep":-1,"cams":[],"loupe":null,"avatarClip":null,"avatarLayout":""},{"id":"scene-18","idx":17,"layout":"app-focus-shot","threePreset":"matrix-cubes","transition":"zoom-punch","kenBurns":"zoom-in","vfx":"3d-depth+sweep","startFrame":793,"endFrame":854,"startSec":26.433333333333334,"endSec":28.466666666666665,"durFrames":61,"durSec":2.033333333333333,"narration":"要改哪一幕就改哪一幕","accentWords":["哪一幕"],"cameraKeyframes":[],"actionMode":"clean","actionEvents":[],"subtitles":[{"index":1,"text":"要改哪一幕就改哪一幕","startSec":0,"endSec":2.033,"startFrame":0,"endFrame":61,"sceneId":"scene-18","localStartSec":0,"localEndSec":2.033,"globalStartSec":26.433,"globalEndSec":28.467,"globalStartFrame":793,"globalEndFrame":854}],"counterTarget":24,"workflowSteps":[],"hudStep":-1,"cams":[],"loupe":null,"avatarClip":null,"avatarLayout":""},{"id":"scene-19","idx":18,"layout":"app-focus-shot","threePreset":"orbital-core","transition":"zoom-punch","kenBurns":"zoom-in","vfx":"sparks+shockwave","startFrame":854,"endFrame":915,"startSec":28.466666666666665,"endSec":30.5,"durFrames":61,"durSec":2.033333333333333,"narration":"从断点继续跑任务","accentWords":["断点","继续"],"cameraKeyframes":[],"actionMode":"cavalry","actionEvents":[{"frame":0,"kind":"war_drum","intensity":0.7},{"frame":0,"kind":"horse_gallop","intensity":0.5},{"frame":0,"kind":"hoof","intensity":0.62},{"frame":16,"kind":"hoof","intensity":0.48},{"frame":31,"kind":"hoof","intensity":0.48},{"frame":46,"kind":"hoof","intensity":0.48}],"subtitles":[{"index":1,"text":"从断点继续跑任务","startSec":0,"endSec":2.033,"startFrame":0,"endFrame":61,"sceneId":"scene-19","localStartSec":0,"localEndSec":2.033,"globalStartSec":28.467,"globalEndSec":30.5,"globalStartFrame":854,"globalEndFrame":915}],"counterTarget":48,"workflowSteps":[],"hudStep":-1,"cams":[{"t":0,"fx":0.5,"fy":0.5,"z":1.03},{"t":0.35,"fx":0.48,"fy":0.46,"z":1.24},{"t":0.86,"fx":0.5,"fy":0.5,"z":1.06}],"loupe":null,"avatarClip":null,"avatarLayout":""},{"id":"scene-20","idx":19,"layout":"freeform-stage","threePreset":"cyber-terrain","transition":"cut","kenBurns":"zoom-out","vfx":"halftone+glitch","startFrame":915,"endFrame":976,"startSec":30.5,"endSec":32.53333333333333,"durFrames":61,"durSec":2.033333333333333,"narration":"交片之前先量响度","accentWords":["量响度"],"cameraKeyframes":[],"actionMode":"clean","actionEvents":[],"subtitles":[{"index":1,"text":"交片之前先量响度","startSec":0,"endSec":2.033,"startFrame":0,"endFrame":61,"sceneId":"scene-20","localStartSec":0,"localEndSec":2.033,"globalStartSec":30.5,"globalEndSec":32.533,"globalStartFrame":915,"globalEndFrame":976}],"counterTarget":72,"workflowSteps":[],"hudStep":-1,"cams":[],"loupe":null,"avatarClip":null,"avatarLayout":""},{"id":"scene-21","idx":20,"layout":"freeform-stage","threePreset":"particle-vortex","transition":"slash-wipe","kenBurns":"pan-down","vfx":"grid+scan","startFrame":976,"endFrame":1037,"startSec":32.53333333333333,"endSec":34.56666666666667,"durFrames":61,"durSec":2.033333333333333,"narration":"别让字幕落在遮挡区","accentWords":["字幕","遮挡区"],"cameraKeyframes":[],"actionMode":"clean","actionEvents":[{"frame":0,"kind":"slash_sweep","intensity":0.55}],"subtitles":[{"index":1,"text":"别让字幕落在遮挡区","startSec":0,"endSec":2.033,"startFrame":0,"endFrame":61,"sceneId":"scene-21","localStartSec":0,"localEndSec":2.033,"globalStartSec":32.533,"globalEndSec":34.567,"globalStartFrame":976,"globalEndFrame":1037}],"counterTarget":96,"workflowSteps":[],"hudStep":-1,"cams":[],"loupe":null,"avatarClip":null,"avatarLayout":""},{"id":"scene-22","idx":21,"layout":"freeform-stage","threePreset":"floating-monoliths","transition":"zoom-punch","kenBurns":"pan-right","vfx":"radial-speedlines","startFrame":1037,"endFrame":1098,"startSec":34.56666666666667,"endSec":36.6,"durFrames":61,"durSec":2.033333333333333,"narration":"一键打包带走成片","accentWords":["一键打包","成片"],"cameraKeyframes":[],"actionMode":"clean","actionEvents":[],"subtitles":[{"index":1,"text":"一键打包带走成片","startSec":0,"endSec":2.033,"startFrame":0,"endFrame":61,"sceneId":"scene-22","localStartSec":0,"localEndSec":2.033,"globalStartSec":34.567,"globalEndSec":36.6,"globalStartFrame":1037,"globalEndFrame":1098}],"counterTarget":120,"workflowSteps":[],"hudStep":-1,"cams":[],"loupe":null,"avatarClip":null,"avatarLayout":""},{"id":"scene-23","idx":22,"layout":"freeform-stage","threePreset":"chrono-helix","transition":"cut","kenBurns":"zoom-in","vfx":"3d-depth+sweep","startFrame":1098,"endFrame":1159,"startSec":36.6,"endSec":38.63333333333333,"durFrames":61,"durSec":2.033333333333333,"narration":"源码开放商用免费","accentWords":["源码开放","商用免费"],"cameraKeyframes":[],"actionMode":"clean","actionEvents":[],"subtitles":[{"index":1,"text":"源码开放商用免费","startSec":0,"endSec":2.033,"startFrame":0,"endFrame":61,"sceneId":"scene-23","localStartSec":0,"localEndSec":2.033,"globalStartSec":36.6,"globalEndSec":38.633,"globalStartFrame":1098,"globalEndFrame":1159}],"counterTarget":144,"workflowSteps":[],"hudStep":-1,"cams":[],"loupe":null,"avatarClip":null,"avatarLayout":""},{"id":"scene-24","idx":23,"layout":"freeform-stage","threePreset":"matrix-cubes","transition":"flash-cut","kenBurns":"zoom-out","vfx":"sparks+shockwave","startFrame":1159,"endFrame":1220,"startSec":38.63333333333333,"endSec":40.666666666666664,"durFrames":61,"durSec":2.033333333333333,"narration":"点亮Star立即免费上手","accentWords":["Star","免费上手"],"cameraKeyframes":[],"actionMode":"clean","actionEvents":[],"subtitles":[{"index":1,"text":"点亮Star立即免费上手","startSec":0,"endSec":2.033,"startFrame":0,"endFrame":61,"sceneId":"scene-24","localStartSec":0,"localEndSec":2.033,"globalStartSec":38.633,"globalEndSec":40.667,"globalStartFrame":1159,"globalEndFrame":1220}],"counterTarget":168,"workflowSteps":[],"hudStep":-1,"cams":[],"loupe":null,"avatarClip":null,"avatarLayout":""}]};
     const stageEl = document.getElementById('stage');
     const worldEl = document.getElementById('world');
     const slotsEl = document.getElementById('scene-slots');
@@ -1108,6 +960,52 @@
     const glcEl = document.getElementById('glc');
     const flashEl = document.getElementById('flash');
     const subPill = document.getElementById('sub-pill');
+    const subWrap = document.getElementById('sub-wrap');
+    let subFitBase = null;
+    let subFitFonts = '';
+    function fitSubtitlePill() {
+      if (!subPill || !subWrap) return;
+      if (!subFitBase) {
+        const cs0 = getComputedStyle(subPill);
+        const fs0 = parseFloat(cs0.fontSize) || 40;
+        subFitBase = {
+          font: fs0,
+          white: cs0.whiteSpace,
+          lineH: (parseFloat(cs0.lineHeight) || fs0 * 1.28) / fs0,
+          padV: (parseFloat(cs0.paddingTop) || 0) + (parseFloat(cs0.paddingBottom) || 0),
+          bottom: parseFloat(getComputedStyle(subWrap).bottom) || 0,
+        };
+      }
+      const b = subFitBase;
+      const laneW = subWrap.clientWidth - (parseFloat(getComputedStyle(subWrap).paddingLeft) || 0) - (parseFloat(getComputedStyle(subWrap).paddingRight) || 0);
+      subPill.style.maxWidth = laneW > 0 ? Math.min(Math.round(CFG.width * 0.9), Math.floor(laneW)) + 'px' : '';
+      subPill.style.fontSize = b.font + 'px';
+      subPill.style.whiteSpace = b.white;
+      subPill.style.removeProperty('text-wrap');
+      subWrap.style.bottom = b.bottom + 'px';
+      const overflowX = () => subPill.scrollWidth > subPill.clientWidth + 1;
+      let font = b.font;
+      if (b.white === 'nowrap') {
+        if (!overflowX()) return;
+        const ratio = subPill.clientWidth / Math.max(1, subPill.scrollWidth);
+        if (ratio >= 0.8) {
+          font = Math.floor(b.font * ratio * 0.985);
+          subPill.style.fontSize = font + 'px';
+          if (!overflowX()) return;
+        }
+        font = Math.round(b.font * 0.86);
+        subPill.style.whiteSpace = 'normal';
+        subPill.style.setProperty('text-wrap', 'balance');
+        subPill.style.fontSize = font + 'px';
+      }
+      // at most two lines: keep shrinking (down to 62 %) until it fits
+      for (let g = 0; g < 10 && subPill.clientHeight - b.padV > font * b.lineH * 2.25 && font > b.font * 0.62; g++) {
+        font = Math.round(font * 0.94);
+        subPill.style.fontSize = font + 'px';
+      }
+      const extra = subPill.offsetHeight - (b.font * b.lineH + b.padV);
+      if (extra > 1) subWrap.style.bottom = Math.max(Math.round(CFG.height * 0.035), Math.round(b.bottom - extra)) + 'px';
+    }
     const progFill = document.getElementById('progress-fill');
     const endNoticeWrap = document.getElementById('end-notice-wrap');
 
@@ -1168,7 +1066,7 @@
     }
     const gPat = grainCtx.createPattern(gTile, 'repeat');
 
-    // Canvas2D Particle & Light FX Primitives
+    // Canvas2D & Three.js-Grade 3D Perspective Stage Primitives
     function drawStars(ctx, t, n, alpha, col) {
       for (let i = 0; i < n; i++) {
         const x = ((hash(i * 1.31 + 3) + t * (0.008 + hash(i * 2.1) * 0.015)) % 1) * CFG.width;
@@ -1178,6 +1076,133 @@
         ctx.fillStyle = 'rgba(' + col + ',' + (alpha * tw).toFixed(3) + ')';
         ctx.fillRect(x, y, r, r);
       }
+    }
+
+    function drawThreeCyberStage(ctx, t, sceneIdx, meta, bp) {
+      if (String(CFG.visual3dMode || 'auto').toLowerCase() === 'off') return;
+      const w = CFG.width;
+      const h = CFG.height;
+      const cx = w * 0.5;
+      const cy = h * 0.48;
+      const fovScale = Math.min(w, h) * (0.62 + bp * 0.04);
+      const preset = (meta && meta.threePreset) || ['orbital-core', 'cyber-terrain', 'particle-vortex', 'floating-monoliths', 'chrono-helix', 'matrix-cubes'][sceneIdx % 6];
+      const rgbA = CFG.rgbAccent || '56, 189, 248';
+      const rgbB = CFG.rgbGold || '245, 185, 46';
+
+      const rot3D = (x, y, z, rx, ry, rz) => {
+        let y1 = y * Math.cos(rx) - z * Math.sin(rx);
+        let z1 = y * Math.sin(rx) + z * Math.cos(rx);
+        let x2 = x * Math.cos(ry) + z1 * Math.sin(ry);
+        let z2 = -x * Math.sin(ry) + z1 * Math.cos(ry);
+        let x3 = x2 * Math.cos(rz) - y1 * Math.sin(rz);
+        let y3 = x2 * Math.sin(rz) + y1 * Math.cos(rz);
+        return [x3, y3, z2];
+      };
+
+      const proj3D = (x, y, z, camZ = 8.2) => {
+        const dz = camZ - z;
+        if (dz <= 0.25) return null;
+        const sc = fovScale / dz;
+        return { x: cx + x * sc, y: cy - y * sc, z: dz, sc };
+      };
+
+      ctx.save();
+      if (preset === 'cyber-terrain') {
+        const cols = 20, rows = 14, sx = 0.95, sz = 1.05;
+        const zScroll = (t * 2.6) % sz;
+        ctx.lineWidth = 1.25;
+        for (let rz = 0; rz < rows - 1; rz++) {
+          const z0 = 4.2 - rz * sz + zScroll;
+          const z1 = 4.2 - (rz + 1) * sz + zScroll;
+          const fade = Math.max(0.08, Math.min(0.75, 1 - rz / rows));
+          for (let c = 0; c < cols - 1; c++) {
+            const x0 = (c - (cols - 1) / 2) * sx;
+            const x1 = (c + 1 - (cols - 1) / 2) * sx;
+            const cy0 = -1.7 + Math.pow(Math.min(1, Math.abs(x0) / 3.2), 1.6) * 2.1 + Math.sin(x0 * 0.65 + (rz - t * 2.6) * 0.45) * 0.38 + bp * 0.22;
+            const cy1 = -1.7 + Math.pow(Math.min(1, Math.abs(x1) / 3.2), 1.6) * 2.1 + Math.sin(x1 * 0.65 + (rz - t * 2.6) * 0.45) * 0.38 + bp * 0.22;
+            const cy2 = -1.7 + Math.pow(Math.min(1, Math.abs(x0) / 3.2), 1.6) * 2.1 + Math.sin(x0 * 0.65 + (rz + 1 - t * 2.6) * 0.45) * 0.38;
+            const p0 = proj3D(x0, cy0, z0, 8.8);
+            const p1 = proj3D(x1, cy1, z0, 8.8);
+            const p2 = proj3D(x0, cy2, z1, 8.8);
+            if (p0 && p1) {
+              ctx.strokeStyle = 'rgba(' + (Math.abs(x0) < 2.1 ? rgbB : rgbA) + ',' + (fade * 0.56).toFixed(3) + ')';
+              ctx.beginPath();
+              ctx.moveTo(p0.x, p0.y);
+              ctx.lineTo(p1.x, p1.y);
+              if (p2) ctx.lineTo(p2.x, p2.y);
+              ctx.stroke();
+            }
+          }
+        }
+      } else if (preset === 'chrono-helix') {
+        for (let ti = 0; ti < 10; ti++) {
+          const z = ((ti * 2.1 + t * 3.6) % 21) - 14.5;
+          const rad = 2.75 + (ti % 2) * 0.3 + bp * 0.22;
+          const sides = 8;
+          ctx.strokeStyle = 'rgba(' + (ti % 2 === 0 ? rgbA : rgbB) + ',' + clamp((16 - Math.abs(z)) / 18 * 0.68, 0.08, 0.72).toFixed(3) + ')';
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          for (let s = 0; s <= sides; s++) {
+            const a = (s / sides) * Math.PI * 2 + t * 0.42 + ti * 0.25;
+            const pt = proj3D(Math.cos(a) * rad, Math.sin(a) * rad, z, 8.4);
+            if (!pt) continue;
+            if (s === 0) ctx.moveTo(pt.x, pt.y);
+            else ctx.lineTo(pt.x, pt.y);
+          }
+          ctx.stroke();
+        }
+      } else {
+        // 3D Polyhedral Wireframe Core + Gyroscope Rings ('orbital-core' / 'particle-vortex' / 'floating-monoliths' / 'matrix-cubes')
+        const verts = [
+          [0, 1.85, 0], [0, -1.85, 0],
+          [1.65, 0, 0], [-1.65, 0, 0],
+          [0, 0, 1.65], [0, 0, -1.65],
+          [1.1, 1.1, 1.1], [-1.1, 1.1, 1.1], [1.1, -1.1, 1.1], [-1.1, -1.1, 1.1],
+          [1.1, 1.1, -1.1], [-1.1, 1.1, -1.1], [1.1, -1.1, -1.1], [-1.1, -1.1, -1.1]
+        ];
+        const scale = 1 + bp * 0.24 + Math.sin(t * 2.2) * 0.06;
+        const pVerts = verts.map(([vx, vy, vz]) => {
+          const [rx, ry, rz] = rot3D(vx * scale, vy * scale, vz * scale, t * 0.55, t * 0.78, t * 0.32);
+          return proj3D(rx, ry, rz, 8.2);
+        });
+        ctx.strokeStyle = 'rgba(' + rgbA + ',' + (0.48 + bp * 0.22).toFixed(3) + ')';
+        ctx.lineWidth = 1.5;
+        for (let i = 0; i < pVerts.length; i++) {
+          for (let j = i + 1; j < pVerts.length; j++) {
+            if (!pVerts[i] || !pVerts[j]) continue;
+            const d0 = Math.hypot(verts[i][0] - verts[j][0], verts[i][1] - verts[j][1], verts[i][2] - verts[j][2]);
+            if (d0 < 2.35) {
+              ctx.beginPath();
+              ctx.moveTo(pVerts[i].x, pVerts[i].y);
+              ctx.lineTo(pVerts[j].x, pVerts[j].y);
+              ctx.stroke();
+            }
+          }
+        }
+        [2.9, 3.85, 4.75].forEach((rad, ri) => {
+          ctx.strokeStyle = 'rgba(' + (ri % 2 === 1 ? rgbB : rgbA) + ',0.44)';
+          ctx.lineWidth = 1.3;
+          ctx.beginPath();
+          const segs = 40;
+          for (let s = 0; s <= segs; s++) {
+            const a = (s / segs) * Math.PI * 2;
+            const [rx, ry, rz] = rot3D(
+              Math.cos(a) * rad,
+              Math.sin(a) * rad,
+              0,
+              0.92 + ri * 0.5 + t * (ri % 2 === 0 ? 0.4 : -0.35),
+              t * (0.28 + ri * 0.14),
+              ri * 0.65
+            );
+            const pt = proj3D(rx, ry, rz, 8.2);
+            if (!pt) continue;
+            if (s === 0) ctx.moveTo(pt.x, pt.y);
+            else ctx.lineTo(pt.x, pt.y);
+          }
+          ctx.stroke();
+        });
+      }
+      ctx.restore();
     }
 
     function drawGlow(ctx, x, y, r, col, a) {
@@ -1317,15 +1342,69 @@
       const dashBarFill = scEl.querySelector('.k-dash-bar-fill');
       const dashCells = [...scEl.querySelectorAll('.k-dash-cell')];
       const trioWins = [...scEl.querySelectorAll('.k-trio-win')];
+      const archNodes = [...scEl.querySelectorAll('.k-arch-node')];
+      const archPhotons = [...scEl.querySelectorAll('.k-arch-photon')];
+      const hudCodeLines = [...scEl.querySelectorAll('.k-hud-code-line')];
+      const hudRingArcs = [...scEl.querySelectorAll('.k-hud-ring-arc')];
+      const hudRingVals = [...scEl.querySelectorAll('.k-hud-ring-val')];
+      const hudWaveDot = scEl.querySelector('.k-hud-wave-dot');
       const videos = [...scEl.querySelectorAll('video')];
 
       sceneEls.push({
         scEl, meta, chEls, bgMedia, cardStage, macGlint, eyebrow, subline, ruleEl, glowBar, sealEl,
         pills, callouts, cards3d, mosaicCells, cntNum, cmpA, cmpB, cmpBridge,
         appWinWrap, appWin, appBar, appView, camStage, markBoxes, loupeRing, loupeCam, fanCards, wfCards, wipeB, wipeLine, dashNum, dashBarFill, dashCells, trioWins,
+        archNodes, archPhotons, hudCodeLines, hudRingArcs, hudRingVals, hudWaveDot,
         videos,
       });
     });
+
+    function drawHudTelemetryOverlay(ctx, f, t, activeIdx, totalScenes, bp) {
+      if (String(CFG.visual3dMode || 'auto').toLowerCase() === 'off') return;
+      ctx.save();
+      const w = CFG.width, h = CFG.height;
+      const isPort = w < h;
+      const padX = isPort ? 34 : 46;
+      const padY = isPort ? 44 : 40;
+      const mm = String(Math.floor(t / 60)).padStart(2, '0');
+      const ss = String(Math.floor(t % 60)).padStart(2, '0');
+      const ff = String(f % Math.max(1, CFG.fps)).padStart(2, '0');
+      const tc = 'TC ' + mm + ':' + ss + ':' + ff;
+      const scCode = 'SCENE ' + String(activeIdx + 1).padStart(2, '0') + '/' + String(totalScenes).padStart(2, '0');
+
+      // Top-left broadcast telemetry badge
+      ctx.font = '700 ' + (isPort ? 12 : 13) + 'px monospace';
+      ctx.fillStyle = 'rgba(' + CFG.rgbAccent + ',0.78)';
+      ctx.fillText('REMOTION 4.x // THREE.JS 3D // SPRING · ' + tc + ' · ' + scCode, padX + 12, padY + 14);
+
+      // Right-side rotating gyroscope reticle
+      if (!isPort) {
+        const rx = w - 82, ry = h * 0.5;
+        ctx.save();
+        ctx.translate(rx, ry);
+        ctx.rotate(t * 0.48);
+        ctx.strokeStyle = 'rgba(' + CFG.rgbAccent + ',0.32)';
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([6, 8]);
+        ctx.beginPath(); ctx.arc(0, 0, 34 + bp * 6, 0, 6.2832); ctx.stroke();
+        ctx.rotate(-t * 0.96);
+        ctx.strokeStyle = 'rgba(' + CFG.rgbGold + ',0.38)';
+        ctx.setLineDash([4, 6]);
+        ctx.beginPath(); ctx.arc(0, 0, 22, 0, 6.2832); ctx.stroke();
+        ctx.restore();
+      }
+
+      // Bottom-left 18-bar beat-reactive spectrum equalizer
+      const eqX = padX + 10, eqY = h - (isPort ? 52 : 42);
+      const bars = 18;
+      for (let bi = 0; bi < bars; bi++) {
+        const wave = 0.28 + 0.72 * Math.abs(Math.sin(t * 5.8 + bi * 0.55));
+        const bh = Math.round((4 + wave * 16) * (1 + bp * 0.55));
+        ctx.fillStyle = bi % 3 === 0 ? 'rgba(' + CFG.rgbGold + ',0.68)' : 'rgba(' + CFG.rgbAccent + ',0.62)';
+        ctx.fillRect(eqX + bi * 6, eqY - bh, 3.5, bh);
+      }
+      ctx.restore();
+    }
 
     function animateHeadline(chEls, localT, outT) {
       chEls.forEach((ch, i) => {
@@ -1451,16 +1530,68 @@
         }
       });
 
-      // Global #world camera rig: subtle beat pulse + restrained shake on impact scenes only
-      const isHeavyImpact = ['kinetic-impact', 'radial-climax', '3d-stage-opener', 'mosaic-pulse-wall'].includes(meta.layout);
-      const [shX, shY] = isHeavyImpact ? shakeAt(t, meta.startSec, 0.28, 9) : [0, 0];
-      const punch = isHeavyImpact && pr(localT, 0, 0.30) < 1 ? (1 - EZ.out(pr(localT, 0, 0.30))) * 0.032 : 0;
-      const camZoom = 1 + beatPulse(t, true) * (isHeavyImpact ? 0.010 : 0.004) + punch;
-      worldEl.style.transform = 'translate(' + shX.toFixed(1) + 'px,' + shY.toFixed(1) + 'px) scale(' + camZoom.toFixed(4) + ')';
+      // Global #world keyframe camera rig: directional pan/zoom + beat-locked combat shake + high-frequency strobe flash
+      const isHeavyImpact = ['kinetic-impact', 'radial-climax', '3d-stage-opener', 'mosaic-pulse-wall', 'narrative-diorama'].includes(meta.layout) || CFG.narrationMode === 'subtitle-mv';
+      const camInt = Number.isFinite(Number(CFG.audioProfile?.cameraBeatIntensity)) ? Number(CFG.audioProfile.cameraBeatIntensity) : (isHeavyImpact ? 0.95 : 0.25);
+      const isCombatMeta = /斩|杀|破|战|冲|马|骑|箭|刀|剑|枪|锋|交锋|突袭|决战|单于|匈奴/.test(String(meta.title || '') + ' ' + String(meta.narration || ''));
+      const hasActionMeta = Boolean(meta.actionMode);
+      const isCleanMeta = meta.actionMode === 'clean';
+      const localFrameN = f - (meta.startFrame || 0);
+      let clashShock = 0, clashFlashV = 0;
+      if (Array.isArray(meta.actionEvents)) {
+        for (const ev of meta.actionEvents) {
+          const hit = ev.kind === 'metal_clash' || ev.kind === 'metal_clash_hi' || ev.kind === 'metal_clash_heavy' || ev.kind === 'heavy_impact' || ev.kind === 'war_drum';
+          if (!hit) continue;
+          const age = localFrameN - ev.frame;
+          if (age >= 0 && age < 10) {
+            const w = ev.intensity * (ev.kind === 'metal_clash_heavy' || ev.kind === 'heavy_impact' ? 1.25 : 1);
+            clashShock = Math.max(clashShock, Math.exp(-age * 0.42) * w);
+            if (age < 3 && ev.kind !== 'war_drum') clashFlashV = Math.max(clashFlashV, (age === 0 ? 0.44 : age === 1 ? 0.22 : 0.08) * w);
+          }
+        }
+      }
+      const bpStrong = beatPulse(t, true);
+      const [shX, shY] = camInt > 0.05 && !isCleanMeta && !hasActionMeta ? shakeAt(t, meta.startSec, isCombatMeta ? 0.42 : 0.28, (isCombatMeta ? 18 : 10) * camInt) : [0, 0];
+      const evShakeX = clashShock * Math.sin(localFrameN * 6.9 + activeIdx * 1.7) * 14 * camInt;
+      const evShakeY = clashShock * Math.cos(localFrameN * 7.5 + activeIdx * 2.3) * 10 * camInt;
+      const beatShakeX = !hasActionMeta && camInt > 0.4 && bpStrong > 0.45 ? Math.sin(t * 78 + activeIdx) * (bpStrong - 0.45) * (isCombatMeta ? 24 : 11) * camInt : evShakeX;
+      const beatShakeY = !hasActionMeta && camInt > 0.4 && bpStrong > 0.45 ? Math.cos(t * 86 + activeIdx) * (bpStrong - 0.45) * (isCombatMeta ? 16 : 8) * camInt : evShakeY;
+      let kfX = 0, kfY = 0, kfScale = 1, kfRot = 0;
+      if (Array.isArray(meta.cameraKeyframes) && meta.cameraKeyframes.length >= 2) {
+        const sortedKf = [...meta.cameraKeyframes].sort((a, b) => Number(a.t || 0) - Number(b.t || 0));
+        let ka = sortedKf[0], kb = sortedKf[sortedKf.length - 1];
+        for (let ki = 0; ki < sortedKf.length - 1; ki++) {
+          if (p >= Number(sortedKf[ki].t || 0) && p <= Number(sortedKf[ki + 1].t || 1)) { ka = sortedKf[ki]; kb = sortedKf[ki + 1]; break; }
+        }
+        const ku = clamp((p - Number(ka.t || 0)) / Math.max(0.001, Number(kb.t || 1) - Number(ka.t || 0)));
+        const ke = ku * ku * (3 - 2 * ku);
+        kfX = lerp(Number(ka.x || 0), Number(kb.x || 0), ke);
+        kfY = lerp(Number(ka.y || 0), Number(kb.y || 0), ke);
+        kfScale = lerp(Number(ka.scale ?? 1), Number(kb.scale ?? 1), ke);
+        kfRot = lerp(Number(ka.rotate || 0), Number(kb.rotate || 0), ke);
+      } else if (camInt > 0.2) {
+        const dir = activeIdx % 4;
+        kfScale = dir % 2 === 0 ? lerp(1.0, 1.0 + 0.07 * camInt, p) : lerp(1.0 + 0.08 * camInt, 1.0, p);
+        kfX = dir === 0 ? lerp(-16 * camInt, 16 * camInt, p) : dir === 1 ? lerp(18 * camInt, -18 * camInt, p) : 0;
+        kfY = dir === 2 ? lerp(12 * camInt, -12 * camInt, p) : dir === 3 ? lerp(-12 * camInt, 12 * camInt, p) : 0;
+      }
+      const punch = camInt > 0.2 && pr(localT, 0, 0.34) < 1 ? (1 - EZ.out(pr(localT, 0, 0.34))) * (isCombatMeta ? 0.12 : 0.06) * camInt : 0;
+      const camZoom = Math.max(1, kfScale + bpStrong * (isCombatMeta ? 0.048 : 0.018) * camInt + punch);
+      const camRot = kfRot + (isCombatMeta && bpStrong > 0.5 ? Math.sin(t * 64) * 1.1 * camInt : 0);
+      worldEl.style.transform = 'translate(' + (kfX + shX + beatShakeX).toFixed(1) + 'px,' + (kfY + shY + beatShakeY).toFixed(1) + 'px) rotate(' + camRot.toFixed(2) + 'deg) scale(' + camZoom.toFixed(4) + ')';
+      const strobeEl = document.getElementById('fx-strobe');
+      if (strobeEl) {
+        const cutStrobe = !isCleanMeta && activeIdx > 0 && camInt >= 0.65 && localT < 0.24 && !hasActionMeta ? (localT < 0.07 ? 0.52 : localT < 0.13 ? 0.1 : localT < 0.19 ? 0.32 : 0.05) * camInt : 0;
+        const beatStrobe = !hasActionMeta && isCombatMeta && camInt >= 0.7 && bpStrong > 0.72 ? (bpStrong - 0.72) * 1.15 * camInt : 0;
+        const stAlpha = Math.min(0.56, Math.max(cutStrobe, beatStrobe, clashFlashV));
+        strobeEl.style.background = isCombatMeta ? '#FFE8C2' : '#FFFFFF';
+        strobeEl.style.opacity = stAlpha.toFixed(3);
+      }
 
       // Render Background Canvas (#fxb)
       fxb.clearRect(0, 0, CFG.width, CFG.height);
       drawStars(fxb, t, 85, 0.42, CFG.rgbAccent);
+      drawThreeCyberStage(fxb, t, activeIdx, meta, beatPulse(t, true));
 
       // Render Scene Animations
       if (cur) {
@@ -1728,6 +1859,64 @@
             if (b) b.textContent = isAct ? 'ACTIVE' : 'VIEW';
           });
         }
+
+        // Dynamic SVG Architecture Topology Nodes & Data Packet Photons
+        if (cur.archNodes && cur.archNodes.length > 0) {
+          const bp = beatPulse(t, false);
+          cur.archNodes.forEach((nd, ni) => {
+            const sp = EZ.spring(pr(localT, 0.08 + ni * 0.08, 0.48 + ni * 0.08));
+            const pulseSc = 1 + (ni === Math.floor(localT * 2.5) % cur.archNodes.length ? bp * 0.045 : 0);
+            nd.style.opacity = clamp(sp * 1.4).toFixed(3);
+            nd.style.transform = 'scale(' + ((0.75 + 0.25 * sp) * pulseSc).toFixed(4) + ')';
+          });
+        }
+        if (cur.archPhotons && cur.archPhotons.length > 0) {
+          cur.archPhotons.forEach((ph, ei) => {
+            const ax = Number(ph.dataset.ax || 150), ay = Number(ph.dataset.ay || 220);
+            const bx = Number(ph.dataset.bx || 950), by = Number(ph.dataset.by || 220);
+            const u = (localT * 0.85 + ei * 0.21) % 1;
+            const mx = (ax + bx) * 0.5;
+            const omt = 1 - u;
+            const cx = omt * omt * omt * ax + 3 * omt * omt * u * mx + 3 * omt * u * u * mx + u * u * u * bx;
+            const cy = omt * omt * omt * ay + 3 * omt * omt * u * ay + 3 * omt * u * u * by + u * u * u * by;
+            ph.setAttribute('cx', cx.toFixed(1));
+            ph.setAttribute('cy', cy.toFixed(1));
+          });
+        }
+
+        // Vibecoding HUD Dashboard Code Stream, Ring Gauges & Wave Dot
+        if (cur.hudCodeLines && cur.hudCodeLines.length > 0) {
+          const actLn = Math.min(cur.hudCodeLines.length - 1, Math.floor(p * cur.hudCodeLines.length));
+          cur.hudCodeLines.forEach((ln, li) => {
+            const sp = EZ.spring(pr(localT, 0.06 + li * 0.08, 0.42 + li * 0.08));
+            const isAct = li === actLn;
+            ln.style.opacity = clamp(sp * 1.4).toFixed(3);
+            ln.style.transform = 'translateX(' + ((1 - sp) * 36).toFixed(1) + 'px) scale(' + (isAct ? '1.015' : '1.0') + ')';
+            ln.style.background = isAct ? 'rgba(56,189,248,0.18)' : 'rgba(15,23,42,0.65)';
+          });
+        }
+        if (cur.hudRingArcs && cur.hudRingArcs.length > 0) {
+          const rProg = EZ.out(pr(localT, 0.12, Math.min(durT - 0.2, 1.5)));
+          cur.hudRingArcs.forEach((arc) => {
+            const pct = Number(arc.dataset.pct || 92);
+            const offset = 289 * (1 - (pct / 100) * rProg);
+            arc.setAttribute('stroke-dashoffset', offset.toFixed(1));
+          });
+        }
+        if (cur.hudRingVals && cur.hudRingVals.length > 0) {
+          const rProg = EZ.out(pr(localT, 0.12, Math.min(durT - 0.2, 1.5)));
+          cur.hudRingVals.forEach((el) => {
+            const target = Number(el.dataset.target || 96);
+            const sfx = el.dataset.suffix || '%';
+            el.textContent = Math.round(target * rProg) + sfx;
+          });
+        }
+        if (cur.hudWaveDot) {
+          const wx = lerp(40, 540, (localT * 0.45) % 1);
+          const wy = 56 + Math.sin(localT * 4.2) * 28;
+          cur.hudWaveDot.setAttribute('cx', wx.toFixed(1));
+          cur.hudWaveDot.setAttribute('cy', wy.toFixed(1));
+        }
       }
 
       // Update Top Workflow HUD
@@ -1753,11 +1942,12 @@
 
       // Render Foreground VFX Canvas (#fxt)
       fxt.clearRect(0, 0, CFG.width, CFG.height);
+      drawHudTelemetryOverlay(fxt, f, t, activeIdx, CFG.timeline.length, beatPulse(t, false));
       if (meta.layout === 'radial-climax') {
         drawRadialLines(fxt, t, CFG.width / 2, CFG.height / 2, 0.65, CFG.rgbAccent);
         drawGlow(fxt, CFG.width / 2, CFG.height / 2, 420, CFG.rgbGold, 0.16 + beatPulse(t, true) * 0.1);
       }
-      if (localT < 1.0 && ['kinetic-impact', 'radial-climax', '3d-stage-opener', 'mosaic-pulse-wall'].includes(meta.layout)) {
+      if (localT < 1.0 && ['kinetic-impact', 'radial-climax', '3d-stage-opener', 'mosaic-pulse-wall', 'svg-architecture-flow', 'hud-telemetry-dashboard', 'vibecoding-spring-stage'].includes(meta.layout)) {
         drawShockRing(fxt, localT, 0.04, CFG.width * 0.5, CFG.height * 0.45, Math.min(CFG.width, CFG.height) * 0.78, 0.65, CFG.rgbAccent);
         drawSparks(fxt, localT, 0.1, CFG.width * 0.5, CFG.height * 0.45, CFG.rgbGold, 36, activeIdx + 5);
         drawScanSweep(fxt, localT, 0.35, 0.55, CFG.rgbAccent);
@@ -1796,7 +1986,30 @@
       }
       if (txt) {
         subPill.style.display = 'block';
-        if (subPill.textContent !== txt) subPill.textContent = txt;
+        if (subPill.dataset.raw !== txt) {
+          subPill.dataset.raw = txt;
+          const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+          const crimsonRx = /(私生子|匈奴|单于|楼兰|斩首|斩杀|斩|杀过去|杀|破阵|血战|血|死|战神|战|陨落|突袭|绝杀|锋芒|交锋|伏击|重围|决战|狂奔|冲锋|最前面|王庭|铁骑)/g;
+          const goldRx = /(霍去病|冠军侯|大将军|皇后|汉武帝|卫青|大汉|封狼居胥|饮马瀚海|河西走廊|河西|祁连山|焉支山|丝绸之路|茂陵|长安|汉军|漠北|漠南|秦始皇|项羽|霸王|公元前?d+年?|前d+年|d+[万千百十亿]+[余多]?[人骑里年岁战]?|d+岁|d+年|d+里)/g;
+          let htmlTxt = esc(txt)
+            .replace(crimsonRx, '<span style="color:#FF3B30;text-shadow:0 0 18px rgba(255,59,48,0.65),0 3px 10px #000">$1</span>')
+            .replace(goldRx, '<span style="color:#FFD84D;text-shadow:0 0 18px rgba(255,216,77,0.58),0 3px 10px #000">$1</span>');
+          const accents = Array.isArray(meta.accentWords) ? meta.accentWords : [];
+          accents.forEach((kw, ki) => {
+            const cleanKw = esc(String(kw || '').trim());
+            if (cleanKw && !htmlTxt.includes('>' + cleanKw + '<')) {
+              const col = ki % 2 === 0 ? '#FFD84D' : '#FF3B30';
+              htmlTxt = htmlTxt.split(cleanKw).join('<span style="color:' + col + ';text-shadow:0 0 16px ' + col + '99,0 3px 10px #000">' + cleanKw + '</span>');
+            }
+          });
+          subPill.innerHTML = htmlTxt;
+          subFitFonts = '';
+        }
+        const fontsState = (document.fonts && document.fonts.status) || 'loaded';
+        if (subFitFonts !== fontsState) {
+          subFitFonts = fontsState;
+          fitSubtitlePill();
+        }
       } else {
         subPill.style.display = 'none';
       }
@@ -1811,6 +2024,36 @@
     const avatarVideo = document.getElementById('avatar-overlay-video');
     let loadedAvatarSrc = '';
 
+    // Landscape corner PiP: shift the subtitle lane beside the avatar and scale the scene slots into the free lane.
+    let pipLaneKey = '';
+    function applyPipLane(layout, isPortrait) {
+      const corner = layout === 'pip-br' || layout === 'pip-bl';
+      const key = corner && !isPortrait ? layout : 'none';
+      if (key === pipLaneKey) return;
+      pipLaneKey = key;
+      if (key === 'none') {
+        if (subWrap) { subWrap.style.paddingLeft = ''; subWrap.style.paddingRight = ''; }
+        if (slotsEl) slotsEl.style.transform = '';
+        subFitBase = null;
+        fitSubtitlePill();
+        return;
+      }
+      const boxW = Math.round(CFG.width * 0.22);
+      const reserve = boxW + 42 + 28;
+      const onLeft = layout === 'pip-bl';
+      if (subWrap) {
+        subWrap.style.paddingLeft = onLeft ? reserve + 'px' : '';
+        subWrap.style.paddingRight = onLeft ? '' : reserve + 'px';
+      }
+      if (slotsEl) {
+        const k = Math.max(0.7, Math.min(1, (CFG.width - reserve) / CFG.width));
+        slotsEl.style.transformOrigin = onLeft ? 'right center' : 'left center';
+        slotsEl.style.transform = 'scale(' + k.toFixed(4) + ')';
+      }
+      subFitBase = null;
+      fitSubtitlePill();
+    }
+
     async function syncAvatarOverlay(frameNum) {
       if (!avatarWrap || !avatarVideo) return;
       const item = (CFG.timeline || []).find((s) => frameNum >= s.startFrame && frameNum < s.endFrame) || (CFG.timeline || [])[0];
@@ -1818,6 +2061,7 @@
       const layout = item?.avatarLayout || clip?.layout || CFG.avatarLayout || 'pip-br';
       if (!clip?.path || layout === 'off') {
         avatarWrap.style.display = 'none';
+        applyPipLane('off', CFG.width < CFG.height);
         return;
       }
       const cleanRel = String(clip.path).replace(/^\.?[\\/]+/, '').replace(/\\/g, '/');
@@ -1855,6 +2099,7 @@
         avatarWrap.style.left = layout === 'pip-bl' ? sidePx + 'px' : 'auto';
         avatarWrap.style.right = layout === 'pip-bl' ? 'auto' : sidePx + 'px';
       }
+      applyPipLane(layout, isPortrait);
       if (avatarVideo.readyState >= 1) {
         const dur = Number.isFinite(avatarVideo.duration) && avatarVideo.duration > 0.2 ? avatarVideo.duration : 10;
         const targetSec = (frameNum / Math.max(1, CFG.fps)) % dur;

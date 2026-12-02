@@ -9,8 +9,19 @@
  */
 import { createHash, createHmac } from 'node:crypto'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { basename, dirname, extname, join, resolve } from 'node:path'
-import { createAbortError, loadEnv, probeAudioDuration, readScriptJson, REPO_ROOT, writeScriptJson } from '../shared/index.js'
+import { basename, dirname, extname, isAbsolute, join, resolve } from 'node:path'
+import {
+  createAbortError,
+  getWorkbenchTmpDir,
+  loadEnv,
+  probeAudioDuration,
+  readScriptJson,
+  REPO_ROOT,
+  resolveBinaries,
+  runCommandRedirected,
+  withWorkbenchTmpEnv,
+  writeScriptJson,
+} from '../shared/index.js'
 import { readAssets, writeAssets } from './asset-manager.js'
 import { analyzeAudioBeatStructure } from './beat-analyzer.js'
 import { buildCharacterPromptContext, loadReferenceImagePayloads } from './character-bank.js'
@@ -32,27 +43,54 @@ import {
   toBillingError,
   updateLedgerJob,
 } from './cloud-ledger.js'
-import { CLOUD_MEDIA_CONFIG_FILENAME, getCloudMediaConfigPath } from './cloud-config-file.js'
+import {
+  applyComputeConfigPatch,
+  buildDualTrackCategoryPresets,
+  CLOUD_MEDIA_CONFIG_FILENAME,
+  DUAL_TRACK_COMPUTE_PRESETS,
+  getCloudComputePresets,
+  getCloudMediaConfigPath,
+  HEYANG_COMPUTE_BASE_URL,
+  HEYANG_PURCHASE_HINT,
+  MAGPIE_LOCAL_BASE_URL,
+  maskComputeConfig,
+  normalizeComputeConfig,
+  resolveAllowPaidFallback,
+} from './cloud-config-file.js'
 import { callLlmChat, extractJsonFromLlmText } from './llm-client.js'
 import { isSceneLocked } from './scene-locks.js'
 import { applyStockKeyPatch, getStockKeySummary, getStockMediaConfig, importStockMedia, searchStockMedia } from './stock-media.js'
+import { getStoryAssetBankPath, resolveStoryPromptAssets } from './story-asset-bank.js'
 
 export {
   CloudBillingError,
   CloudBudgetExceededError,
+  DEFAULT_UNIT_COST_CNY,
   classifyCloudError,
   createPaidJobBudget,
+  estimateJobCostCny,
   getCloudLedgerPath,
   isBillingError,
   listCloudJobs,
   resolveMaxPaidJobsPerRun,
+  summarizeProjectCost,
   toBillingError,
 } from './cloud-ledger.js'
+
+export {
+  DUAL_TRACK_COMPUTE_PRESETS,
+  HEYANG_COMPUTE_BASE_URL,
+  HEYANG_PURCHASE_HINT,
+  MAGPIE_LOCAL_BASE_URL,
+  getCloudComputePresets,
+  resolveAllowPaidFallback,
+} from './cloud-config-file.js'
 
 const CONFIG_FILENAME = CLOUD_MEDIA_CONFIG_FILENAME
 
 export const CLOUD_MEDIA_PRESETS = {
   image: [
+    ...buildDualTrackCategoryPresets('image'),
     {
       id: 'volcengine-seedream',
       name: '火山方舟 · 即梦 Seedream（生图）',
@@ -61,6 +99,7 @@ export const CLOUD_MEDIA_PRESETS = {
       endpoint: '/images/generations',
       defaultModel: 'doubao-seedream-3-0-t2i-250415',
       authType: 'bearer',
+      thirdPartyByok: true,
       docsHint: '填写火山方舟 ARK_API_KEY 与模型/接入点 ID',
       referenceImages: '角色多图参考（需 Seedream 4.0+ 模型，如 doubao-seedream-4-0-250828）',
     },
@@ -72,18 +111,20 @@ export const CLOUD_MEDIA_PRESETS = {
       endpoint: '/images/generations',
       defaultModel: 'gpt-image-1',
       authType: 'bearer',
+      thirdPartyByok: true,
       docsHint: '兼容所有 /v1/images/generations 协议（GPT Image 1、Flux.1、SiliconFlow、NewAPI 等）',
     },
     {
       id: 'bfl-flux',
-      name: 'Black Forest Labs · Flux Pro（生图）',
+      name: 'Black Forest Labs · Flux Pro / Kontext（生图）',
       protocol: 'bfl-flux',
       baseUrl: 'https://api.bfl.ai',
       endpoint: '/v1/flux-pro-1.1',
       defaultModel: 'flux-pro-1.1',
       authType: 'x-key',
+      thirdPartyByok: true,
       docsHint: '使用官方 x-key 异步提交与轮询 /v1/get_result',
-      referenceImages: '单图 image_prompt 参考（Kontext 端点使用 input_image）',
+      referenceImages: '单/多图 image_prompt 参考（Kontext 端点支持 input_image / input_image_2..4）',
     },
     {
       id: 'fal-flux',
@@ -93,6 +134,7 @@ export const CLOUD_MEDIA_PRESETS = {
       endpoint: '/fal-ai/flux/schnell',
       defaultModel: 'fal-ai/flux/schnell',
       authType: 'fal-key',
+      thirdPartyByok: true,
       docsHint: 'Header 自动携带 Authorization: Key <FAL_KEY>',
     },
     {
@@ -103,8 +145,9 @@ export const CLOUD_MEDIA_PRESETS = {
       endpoint: '/v1/images/generations',
       defaultModel: 'kling-v2',
       authType: 'kling-jwt-or-bearer',
+      thirdPartyByok: true,
       docsHint: '支持直接填 Bearer Token，或填 "AK:SK" 自动生成 HS256 JWT',
-      referenceImages: '单图主体/人脸参考（image + image_reference）',
+      referenceImages: '主体/人脸单图或多图参考（image + reference_images）',
     },
     {
       id: 'custom-image',
@@ -114,11 +157,13 @@ export const CLOUD_MEDIA_PRESETS = {
       endpoint: '',
       defaultModel: 'custom-image-model',
       authType: 'custom',
+      thirdPartyByok: true,
       docsHint: '自由填写提交 URL、Headers、JSON 请求模板（支持 {{prompt}} / {{model}} / {{aspectRatio}}）与响应/轮询路径',
-      referenceImages: '在 JSON 模板中使用 {{referenceImagesJson}}（图片 dataURI 数组）或 {{referenceImage}} 即可携带角色参考图',
+      referenceImages: '在 JSON 模板中使用 {{referenceImagesJson}}（图片 dataURI 数组）或 {{referenceImage}} 即可携带角色与资产库多图参考',
     },
   ],
   video: [
+    ...buildDualTrackCategoryPresets('video'),
     {
       id: 'volcengine-seedance',
       name: '火山方舟 · Seedance 2.5 / 即梦视频',
@@ -127,18 +172,31 @@ export const CLOUD_MEDIA_PRESETS = {
       endpoint: '/contents/generations/tasks',
       defaultModel: 'doubao-seedance-2-5-260628',
       authType: 'bearer',
-      docsHint: '标准火山方舟异步任务 /contents/generations/tasks + 轮询提取 content.video_url',
-      referenceImages: '参考图生视频（i2v/ref 模型或 extraParams.supportsReferenceImages=true）',
+      thirdPartyByok: true,
+      docsHint: '标准火山方舟异步任务 /contents/generations/tasks + 轮询提取 content.video_url，支持首尾帧与 V2V 参考视频',
+      referenceImages: '首尾帧 + 参考图 + 参考视频 V2V（i2v/ref 模型或 extraParams.supportsReferenceImages=true）',
     },
     {
       id: 'kling-video',
-      name: '可灵 Kling AI（文生/图生视频）',
+      name: '可灵 Kling AI（文生/图生/V2V 视频）',
       protocol: 'kling-video',
       baseUrl: 'https://api.klingai.com',
       endpoint: '/v1/videos/text2video',
       defaultModel: 'kling-v2-6',
       authType: 'kling-jwt-or-bearer',
-      docsHint: '支持 Bearer Token 或 "AccessKey:SecretKey" 自动 HS256 JWT 签发',
+      thirdPartyByok: true,
+      docsHint: '支持 Bearer Token 或 "AccessKey:SecretKey" 自动 HS256 JWT 签发；支持首尾帧（image + image_tail）与参考视频 V2V',
+    },
+    {
+      id: 'runway-video',
+      name: 'Runway · Gen-3 / Gen-4（首尾帧 / V2V 参考视频）',
+      protocol: 'openai-video',
+      baseUrl: 'https://api.dev.runwayml.com/v1',
+      endpoint: '/videos/generations',
+      defaultModel: 'runway-gen4-turbo',
+      authType: 'bearer',
+      thirdPartyByok: true,
+      docsHint: '兼容 Runway Gen-3 / Gen-4 首尾帧与 V2V 运镜参考视频接口',
     },
     {
       id: 'minimax-hailuo',
@@ -148,18 +206,20 @@ export const CLOUD_MEDIA_PRESETS = {
       endpoint: '/v1/video_generation',
       defaultModel: 'MiniMax-Hailuo-02',
       authType: 'bearer',
-      docsHint: '国内填 https://api.minimaxi.com，海外填 https://api.minimax.io',
-      referenceImages: '主体参考（S2V-01 模型）',
+      thirdPartyByok: true,
+      docsHint: '国内填 https://api.minimaxi.com，海外填 https://api.minimax.io（支持首尾帧，不支持 V2V 参考视频）',
+      referenceImages: '首尾帧 + 主体参考（S2V-01 模型）',
     },
     {
       id: 'openai-video',
-      name: 'OpenAI Sora / Runway / 兼容视频接口',
+      name: 'OpenAI Sora / 兼容视频接口',
       protocol: 'openai-video',
       baseUrl: 'https://api.openai.com/v1',
       endpoint: '/videos/generations',
       defaultModel: 'sora-2',
       authType: 'bearer',
-      docsHint: '兼容中转站 /v1/videos/generations 同步或异步任务接口',
+      thirdPartyByok: true,
+      docsHint: '兼容中转站 /v1/videos/generations 同步或异步任务接口（默认 Sora 不支持 V2V；Runway 模型自动识别支持 V2V）',
     },
     {
       id: 'custom-video',
@@ -169,11 +229,13 @@ export const CLOUD_MEDIA_PRESETS = {
       endpoint: '',
       defaultModel: 'custom-video-model',
       authType: 'custom',
-      docsHint: '自由配置提交 URL、轮询 URL ({{taskId}})、状态路径与视频 URL 提取路径，兼容任意新模型',
-      referenceImages: '在 JSON 模板中使用 {{referenceImagesJson}} / {{referenceImage}} 携带角色参考图',
+      thirdPartyByok: true,
+      docsHint: '自由配置提交 URL、轮询 URL ({{taskId}})、状态路径与视频 URL 提取路径，兼容首尾帧与 V2V',
+      referenceImages: '在 JSON 模板中使用 {{firstFrame}} / {{lastFrame}} / {{referenceVideo}} / {{referenceImagesJson}}',
     },
   ],
   audio: [
+    ...buildDualTrackCategoryPresets('audio'),
     {
       id: 'suno-music',
       name: 'Suno Music API（AI 完整编曲/人声歌曲）',
@@ -182,7 +244,8 @@ export const CLOUD_MEDIA_PRESETS = {
       endpoint: '/suno/submit/music',
       defaultModel: 'chirp-v4-5',
       authType: 'bearer',
-      docsHint: '兼容主流 Suno API / NewAPI / GoAPI（支持纯音乐 instrumental、歌词 lyrics、风格标签 tags）',
+      thirdPartyByok: true,
+      docsHint: '兼容主流 Suno API / NewAPI / GoAPI（支持纯音乐 instrumental、参考音频、婚礼定制歌词、风格标签 tags）',
     },
     {
       id: 'minimax-music',
@@ -192,7 +255,8 @@ export const CLOUD_MEDIA_PRESETS = {
       endpoint: '/v1/music_generation',
       defaultModel: 'music-3.0',
       authType: 'bearer',
-      docsHint: '默认支持最新 MiniMax Music 3 (music-3.0)，可在下方「Model 模型名」自由改写任意版本号；国内 api.minimaxi.com / 海外 api.minimax.io',
+      thirdPartyByok: true,
+      docsHint: '默认支持最新 MiniMax Music 3 (music-3.0)，支持参考音频与婚礼定制歌词；国内 api.minimaxi.com / 海外 api.minimax.io',
     },
     {
       id: 'minimax-speech',
@@ -202,7 +266,8 @@ export const CLOUD_MEDIA_PRESETS = {
       endpoint: '/v1/t2a_v2',
       defaultModel: 'speech-2.6-hd',
       authType: 'bearer',
-      docsHint: 'MiniMax 高表现力云端语音/旁白生成，支持自定义模型 ID 与多情绪控制',
+      thirdPartyByok: true,
+      docsHint: 'MiniMax 高表现力云端语音/旁白生成，支持参考音频音色引导与多情绪控制',
     },
     {
       id: 'volcengine-doubao-tts',
@@ -212,6 +277,7 @@ export const CLOUD_MEDIA_PRESETS = {
       endpoint: '/api/v1/tts',
       defaultModel: 'zh_male_m392_conversation_wvae_bigtts',
       authType: 'doubao-appid-token',
+      thirdPartyByok: true,
       docsHint: 'API Key 填 "AppID:Token"（或在配音引擎面板分栏填写），Model 栏填 voice_type 音色代号',
     },
     {
@@ -222,6 +288,7 @@ export const CLOUD_MEDIA_PRESETS = {
       endpoint: '/v1/sound-generation',
       defaultModel: 'eleven_sound_v2',
       authType: 'xi-api-key',
+      thirdPartyByok: true,
       docsHint: 'Header 自动使用 xi-api-key，直接返回高质量 MP3 音效',
     },
     {
@@ -232,9 +299,632 @@ export const CLOUD_MEDIA_PRESETS = {
       endpoint: '',
       defaultModel: 'custom-audio-model',
       authType: 'custom',
-      docsHint: '自由接入 Udio / Mureka / 豆包音乐 / 任意自建音频 API（支持 url/base64/hex/binary 与异步轮询）',
+      thirdPartyByok: true,
+      docsHint: '自由接入 Udio / Mureka / 豆包音乐 / 任意自建音频 API（支持 {{referenceAudio}} / {{coupleNames}} / {{landmark}} 与异步轮询）',
     },
   ],
+}
+
+// ---------------------------------------------------------------------------
+// Video provider capability matrix (V2V & first/last-frame guard — fail fast before billing!)
+// ---------------------------------------------------------------------------
+
+export const VIDEO_PROVIDER_CAPABILITIES = Object.freeze({
+  'heyang-compute-video': Object.freeze({
+    providerId: 'heyang-compute-video',
+    protocol: 'openai-video',
+    label: '禾杨算力 · 视频聚合网关',
+    maxDurationSec: 10,
+    supportsFirstFrame: true,
+    supportsLastFrame: true,
+    supportsFirstLastFrame: true,
+    supportsReferenceImages: true,
+    supportsReferenceVideo: true,
+    maxRefImages: 4,
+  }),
+  'local-magpie-video': Object.freeze({
+    providerId: 'local-magpie-video',
+    protocol: 'openai-video',
+    label: '本机 Magpie · 免费号池视频网关',
+    maxDurationSec: 10,
+    supportsFirstFrame: true,
+    supportsLastFrame: true,
+    supportsFirstLastFrame: true,
+    supportsReferenceImages: true,
+    supportsReferenceVideo: true,
+    maxRefImages: 4,
+  }),
+  'volcengine-seedance': Object.freeze({
+    providerId: 'volcengine-seedance',
+    protocol: 'volcengine-seedance',
+    label: '火山方舟 · Seedance / 即梦视频',
+    maxDurationSec: 10,
+    supportsFirstFrame: true,
+    supportsLastFrame: true,
+    supportsFirstLastFrame: true,
+    supportsReferenceImages: true,
+    supportsReferenceVideo: true,
+    maxRefImages: 4,
+  }),
+  'kling-video': Object.freeze({
+    providerId: 'kling-video',
+    protocol: 'kling-video',
+    label: '可灵 Kling AI 视频',
+    maxDurationSec: 10,
+    supportsFirstFrame: true,
+    supportsLastFrame: true,
+    supportsFirstLastFrame: true,
+    supportsReferenceImages: true,
+    supportsReferenceVideo: true,
+    maxRefImages: 4,
+  }),
+  'runway-video': Object.freeze({
+    providerId: 'runway-video',
+    protocol: 'openai-video',
+    label: 'Runway Gen-3 / Gen-4 视频',
+    maxDurationSec: 10,
+    supportsFirstFrame: true,
+    supportsLastFrame: true,
+    supportsFirstLastFrame: true,
+    supportsReferenceImages: true,
+    supportsReferenceVideo: true,
+    maxRefImages: 2,
+  }),
+  'minimax-hailuo': Object.freeze({
+    providerId: 'minimax-hailuo',
+    protocol: 'minimax-hailuo',
+    label: 'MiniMax · 海螺 Hailuo 视频',
+    maxDurationSec: 6,
+    supportsFirstFrame: true,
+    supportsLastFrame: true,
+    supportsFirstLastFrame: true,
+    supportsReferenceImages: true,
+    supportsReferenceVideo: false,
+    maxRefImages: 1,
+  }),
+  'openai-video': Object.freeze({
+    providerId: 'openai-video',
+    protocol: 'openai-video',
+    label: 'OpenAI Sora 兼容视频接口',
+    maxDurationSec: 10,
+    supportsFirstFrame: true,
+    supportsLastFrame: false,
+    supportsFirstLastFrame: false,
+    supportsReferenceImages: false,
+    supportsReferenceVideo: false,
+    maxRefImages: 0,
+  }),
+  'custom-video': Object.freeze({
+    providerId: 'custom-video',
+    protocol: 'custom',
+    label: '自定义 HTTP JSON 视频接口',
+    maxDurationSec: 10,
+    supportsFirstFrame: true,
+    supportsLastFrame: true,
+    supportsFirstLastFrame: true,
+    supportsReferenceImages: true,
+    supportsReferenceVideo: true,
+    maxRefImages: 6,
+  }),
+})
+
+const VIDEO_CAP_ALIASES = Object.freeze({
+  seedance: 'volcengine-seedance',
+  jimeng: 'volcengine-seedance',
+  kling: 'kling-video',
+  runway: 'runway-video',
+  hailuo: 'minimax-hailuo',
+  minimax: 'minimax-hailuo',
+  sora: 'openai-video',
+  openai: 'openai-video',
+  custom: 'custom-video',
+  custom_http: 'custom-video',
+  heyang: 'heyang-compute-video',
+  magpie: 'local-magpie-video',
+})
+
+export class UnsupportedV2vEngineError extends Error {
+  constructor(message, info = {}) {
+    super(message)
+    this.name = 'UnsupportedV2vEngineError'
+    this.code = 'UNSUPPORTED_V2V_ENGINE'
+    this.status = 400
+    this.noRetry = true
+    this.providerId = String(info.providerId || '')
+    this.protocol = String(info.protocol || '')
+    this.model = String(info.model || '')
+    this.capabilities = info.capabilities || null
+  }
+}
+
+export function getVideoProviderCapability(catCfgOrId = {}, protocol = '', model = '') {
+  const isObj = catCfgOrId && typeof catCfgOrId === 'object'
+  const rawPid = String(isObj ? catCfgOrId.providerId || '' : catCfgOrId || '').trim().toLowerCase()
+  const rawProto = String(protocol || (isObj ? catCfgOrId.protocol : '') || '').trim().toLowerCase()
+  const rawModel = String(model || (isObj ? catCfgOrId.model : '') || '').trim()
+  const extra = isObj && catCfgOrId.extraParams && typeof catCfgOrId.extraParams === 'object' ? catCfgOrId.extraParams : {}
+
+  const mappedId = VIDEO_CAP_ALIASES[rawPid] || rawPid
+  let base = VIDEO_PROVIDER_CAPABILITIES[mappedId] || VIDEO_PROVIDER_CAPABILITIES[VIDEO_CAP_ALIASES[rawProto] || rawProto] || null
+
+  // OpenAI-compatible video endpoint targeting Runway Gen-3 / Gen-4 inherits Runway V2V + first/last-frame capabilities
+  if ((!base || base.providerId === 'openai-video') && /runway|gen-?[34]/i.test(rawModel)) {
+    base = VIDEO_PROVIDER_CAPABILITIES['runway-video']
+  }
+
+  const resolved = base
+    ? { ...base }
+    : {
+        providerId: rawPid || rawProto || 'unknown',
+        protocol: rawProto || 'unknown',
+        label: rawPid || rawProto || '未知视频引擎',
+        maxDurationSec: 10,
+        supportsFirstFrame: true,
+        supportsLastFrame: false,
+        supportsFirstLastFrame: false,
+        supportsReferenceImages: false,
+        supportsReferenceVideo: false,
+        maxRefImages: 0,
+      }
+
+  if (typeof extra.supportsReferenceVideo === 'boolean') {
+    resolved.supportsReferenceVideo = extra.supportsReferenceVideo
+  }
+  if (typeof extra.supportsFirstLastFrame === 'boolean') {
+    resolved.supportsFirstLastFrame = extra.supportsFirstLastFrame
+    resolved.supportsLastFrame = extra.supportsFirstLastFrame
+  }
+  return resolved
+}
+
+// ---------------------------------------------------------------------------
+// Dual-key anti-silent-billing circuit breaker (Magpie local probe + PAID_FALLBACK_BLOCKED)
+// ---------------------------------------------------------------------------
+
+export class PaidFallbackBlockedError extends Error {
+  constructor(message = '', info = {}) {
+    super(
+      message ||
+        `【防静默扣费硬熔断】本机免费号池 Magpie (${info.magpieBaseUrl || MAGPIE_LOCAL_BASE_URL}) 探测不可用，且未显式允许切付费（allow_paid_fallback / allowPaidFallback 必须显式 === true）。已阻断付费渠道请求，本次不会产生任何费用。`,
+    )
+    this.name = 'PaidFallbackBlockedError'
+    this.code = 'PAID_FALLBACK_BLOCKED'
+    this.status = 402
+    this.httpStatus = 402
+    this.blocked = true
+    this.noRetry = true
+    this.allowPaidFallback = false
+    this.magpieBaseUrl = String(info.magpieBaseUrl || MAGPIE_LOCAL_BASE_URL)
+    this.magpieReason = String(info.magpieReason || '')
+    this.targetProvider = String(info.targetProvider || '')
+  }
+}
+
+/**
+ * Probe local Magpie gateway (`http://127.0.0.1:3425/v1/models` by default). Never throws.
+ */
+export async function probeLocalMagpie({
+  baseUrl = MAGPIE_LOCAL_BASE_URL,
+  healthPath = '/models',
+  timeoutMs = 1500,
+  fetchImpl = null,
+  signal = null,
+} = {}) {
+  const fetchFn = fetchImpl || globalThis.fetch
+  const normalizedBase = String(baseUrl || MAGPIE_LOCAL_BASE_URL).trim().replace(/\/+$/, '')
+  const probeUrl = joinUrl(normalizedBase, healthPath || '/models')
+  const t0 = Date.now()
+  if (typeof fetchFn !== 'function') {
+    return { available: false, baseUrl: normalizedBase, url: probeUrl, status: 0, latencyMs: 0, error: 'fetch unavailable' }
+  }
+  const ctrl = new AbortController()
+  const ms = Math.max(100, Math.min(15_000, Number(timeoutMs) || 1500))
+  const timer = setTimeout(() => ctrl.abort(), ms)
+  const onAbort = () => ctrl.abort()
+  if (signal) {
+    if (signal.aborted) ctrl.abort()
+    else signal.addEventListener('abort', onAbort, { once: true })
+  }
+  try {
+    const resp = await fetchFn(probeUrl, { method: 'GET', headers: { Accept: 'application/json' }, signal: ctrl.signal })
+    const status = Number(resp?.status || 0)
+    const ok = Boolean(resp?.ok || (status >= 200 && status < 400))
+    let models = []
+    if (ok) {
+      try {
+        const rawBody = typeof resp?.text === 'function' ? await resp.text() : ''
+        if (rawBody) {
+          const parsed = JSON.parse(rawBody)
+          const rawList = Array.isArray(parsed?.data) ? parsed.data : Array.isArray(parsed?.models) ? parsed.models : []
+          models = rawList
+            .map((item) => String(typeof item === 'string' ? item : item?.id || item?.name || '').trim())
+            .filter(Boolean)
+            .slice(0, 64)
+        }
+      } catch {}
+    }
+    return {
+      available: ok,
+      baseUrl: normalizedBase,
+      url: probeUrl,
+      status,
+      latencyMs: Date.now() - t0,
+      ...(ok ? { models } : { error: `HTTP ${status}` }),
+    }
+  } catch (err) {
+    return {
+      available: false,
+      baseUrl: normalizedBase,
+      url: probeUrl,
+      status: 0,
+      latencyMs: Date.now() - t0,
+      error: String(err?.cause?.code || err?.code || err?.message || err || 'unreachable'),
+    }
+  } finally {
+    clearTimeout(timer)
+    if (signal) signal.removeEventListener('abort', onAbort)
+  }
+}
+
+/**
+ * Enforce the anti-silent-billing circuit breaker before routing any billable cloud generation.
+ * Supports both `allow_paid_fallback` and `allowPaidFallback` (only explicit `=== true` passes).
+ */
+export async function guardPaidFallback(options = {}) {
+  const paidAllowed = resolveAllowPaidFallback(options)
+  const magpieBaseUrl = String(options.magpieBaseUrl || MAGPIE_LOCAL_BASE_URL).trim()
+  let magpie
+  if (typeof options.magpieAvailable === 'boolean') {
+    magpie = {
+      available: options.magpieAvailable,
+      baseUrl: magpieBaseUrl,
+      status: options.magpieAvailable ? 200 : 0,
+      latencyMs: 0,
+      ...(options.magpieAvailable ? {} : { error: String(options.magpieReason || 'explicitly-unavailable') }),
+    }
+  } else if (typeof options.probeMagpieFn === 'function') {
+    const probed = await options.probeMagpieFn({ baseUrl: magpieBaseUrl, signal: options.signal })
+    magpie =
+      typeof probed === 'boolean'
+        ? { available: probed, baseUrl: magpieBaseUrl, status: probed ? 200 : 0, latencyMs: 0 }
+        : { available: Boolean(probed?.available ?? probed?.ok), baseUrl: magpieBaseUrl, ...(probed || {}) }
+  } else {
+    magpie = await probeLocalMagpie({
+      baseUrl: magpieBaseUrl,
+      healthPath: options.magpieHealthPath || '/models',
+      timeoutMs: options.magpieTimeoutMs || 1500,
+      fetchImpl: options.fetchImpl,
+      signal: options.signal,
+    })
+  }
+
+  if (magpie.available) {
+    return { ok: true, track: 'local-magpie', usedPaidFallback: false, paidAllowed, magpie }
+  }
+  if (!paidAllowed) {
+    throw new PaidFallbackBlockedError('', {
+      magpieBaseUrl,
+      magpieReason: magpie.error || `status=${magpie.status}`,
+      targetProvider: options.targetProvider || '',
+    })
+  }
+  return { ok: true, track: 'paid-fallback', usedPaidFallback: true, paidAllowed: true, magpie }
+}
+
+// ---------------------------------------------------------------------------
+// Reference media loaders, FFmpeg video→audio extractor (withWorkbenchTmpEnv), & wedding custom lyrics
+// ---------------------------------------------------------------------------
+
+const MEDIA_MIME_MAP = Object.freeze({
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.gif': 'image/gif',
+  '.bmp': 'image/bmp',
+  '.mp4': 'video/mp4',
+  '.mov': 'video/quicktime',
+  '.webm': 'video/webm',
+  '.mkv': 'video/x-matroska',
+  '.mp3': 'audio/mpeg',
+  '.wav': 'audio/wav',
+  '.m4a': 'audio/mp4',
+  '.ogg': 'audio/ogg',
+  '.flac': 'audio/flac',
+  '.aac': 'audio/aac',
+})
+
+function resolveLocalPathMaybe(rawPath, projectDir = '') {
+  const s = String(rawPath || '').trim()
+  if (!s) return ''
+  if (/^(?:https?:\/\/|data:)/i.test(s)) return s
+  if (isAbsolute(s)) return resolve(s)
+  return projectDir ? resolve(projectDir, s) : resolve(s)
+}
+
+function loadMediaInputPayload(rawPathOrUrl, { projectDir = '', kind = 'image', maxBytes = 25 * 1024 * 1024 } = {}) {
+  const raw = String(rawPathOrUrl || '').trim()
+  if (!raw) return null
+  if (/^https?:\/\//i.test(raw)) {
+    return {
+      source: 'url',
+      path: raw,
+      urlOrDataUri: raw,
+      base64: '',
+      mime: '',
+      signature: `url:${createHash('sha256').update(raw).digest('hex').slice(0, 24)}`,
+    }
+  }
+  if (/^data:/i.test(raw)) {
+    const commaIdx = raw.indexOf(',')
+    const base64 = commaIdx >= 0 ? raw.slice(commaIdx + 1) : ''
+    const mimeMatch = /^data:([^;,]+)/i.exec(raw)
+    return {
+      source: 'data-uri',
+      path: '',
+      urlOrDataUri: raw,
+      base64,
+      mime: mimeMatch ? mimeMatch[1] : '',
+      signature: `data:${createHash('sha256').update(raw).digest('hex').slice(0, 24)}`,
+    }
+  }
+  const abs = resolveLocalPathMaybe(raw, projectDir)
+  if (!existsSync(abs)) {
+    const err = new Error(`参考${kind === 'video' ? '视频' : kind === 'audio' ? '音频' : '图片'}文件不存在: ${raw}`)
+    err.code = kind === 'video' ? 'REFERENCE_VIDEO_NOT_FOUND' : kind === 'audio' ? 'REFERENCE_AUDIO_NOT_FOUND' : 'REFERENCE_IMAGE_NOT_FOUND'
+    throw err
+  }
+  const st = statSync(abs)
+  if (!st.isFile() || st.size <= 0) {
+    throw new Error(`参考媒体文件为空或不可读: ${raw}`)
+  }
+  if (st.size > maxBytes) {
+    throw new Error(`参考媒体文件超出大小限制 (${Math.round(maxBytes / (1024 * 1024))} MB): ${raw}`)
+  }
+  const buf = readFileSync(abs)
+  const ext = extname(abs).toLowerCase()
+  const defaultMime = kind === 'video' ? 'video/mp4' : kind === 'audio' ? 'audio/mpeg' : 'image/png'
+  const mime = MEDIA_MIME_MAP[ext] || defaultMime
+  const b64 = buf.toString('base64')
+  const sha = createHash('sha256').update(buf).digest('hex').slice(0, 24)
+  return {
+    source: 'file',
+    path: abs,
+    mime,
+    base64: b64,
+    urlOrDataUri: `data:${mime};base64,${b64}`,
+    sizeBytes: st.size,
+    signature: `file:${sha}`,
+  }
+}
+
+/**
+ * Extract an audio reference track (or visual rhythm/style metadata when silent) from a reference video
+ * using bundled FFmpeg/FFprobe. Strictly isolates TMP/TEMP/TMPDIR inside the child process via
+ * `withWorkbenchTmpEnv` so the host process environment is NEVER mutated.
+ */
+export async function extractReferenceAudioFromVideo(videoPath, options = {}) {
+  const {
+    projectDir = '',
+    outDir = '',
+    maxDurationSec = 45,
+    signal = null,
+    env = process.env,
+    runCommandFn = runCommandRedirected,
+  } = options
+
+  const absVideo = resolveLocalPathMaybe(videoPath, projectDir)
+  if (!absVideo || !existsSync(absVideo)) {
+    const err = new Error(`参考视频文件不存在，无法抽离参考音轨: ${videoPath}`)
+    err.code = 'REFERENCE_VIDEO_NOT_FOUND'
+    throw err
+  }
+
+  const { ffmpeg, ffprobe } = resolveBinaries()
+  const childEnv = withWorkbenchTmpEnv(env)
+  const targetOutDir = outDir ? resolve(outDir) : join(getWorkbenchTmpDir(), 'cloud-audio-ref')
+  mkdirSync(targetOutDir, { recursive: true })
+
+  // 1. Probe streams & container metadata via ffprobe (isolated childEnv)
+  let hasAudioTrack = false
+  let durationSec = 0
+  let width = 0
+  let height = 0
+  let fps = 0
+  let audioCodec = ''
+  try {
+    const probeRes = await runCommandFn(
+      ffprobe,
+      ['-v', 'error', '-show_entries', 'stream=codec_type,codec_name,width,height,r_frame_rate:format=duration', '-of', 'json', absVideo],
+      { env: childEnv, timeoutMs: 30_000, signal },
+    )
+    if (probeRes && probeRes.code === 0 && String(probeRes.stdout || '').trim()) {
+      const parsed = JSON.parse(probeRes.stdout)
+      const streams = Array.isArray(parsed?.streams) ? parsed.streams : []
+      const aStream = streams.find((s) => s.codec_type === 'audio')
+      const vStream = streams.find((s) => s.codec_type === 'video')
+      if (aStream) {
+        hasAudioTrack = true
+        audioCodec = String(aStream.codec_name || '')
+      }
+      if (vStream) {
+        width = Number(vStream.width || 0)
+        height = Number(vStream.height || 0)
+        const rateParts = String(vStream.r_frame_rate || '').split('/').map(Number)
+        if (rateParts.length === 2 && rateParts[1] > 0) fps = Number((rateParts[0] / rateParts[1]).toFixed(2))
+      }
+      const rawDur = Number(parsed?.format?.duration || 0)
+      if (Number.isFinite(rawDur) && rawDur > 0) durationSec = Number(rawDur.toFixed(2))
+    }
+  } catch {}
+
+  const orientationTag = width > 0 && height > 0 ? (height > width ? 'vertical-short-film' : 'widescreen-cinema') : 'cinematic'
+  const tempoHint = durationSec > 0 && durationSec <= 15 ? 'fast-paced, punchy transitions' : durationSec >= 60 ? 'emotional slow build, sweeping strings' : 'cinematic mid-tempo, atmospheric'
+  const moodHint = fps >= 48 ? 'crisp modern dynamic' : 'warm filmic emotional'
+  const styleMeta = {
+    sourceVideo: basename(absVideo),
+    hasAudioTrack,
+    audioCodec,
+    durationSec,
+    width,
+    height,
+    fps,
+    tempoHint,
+    moodHint,
+    suggestedTags: [orientationTag, moodHint, tempoHint].filter(Boolean).join(', '),
+  }
+
+  // 2. If audio stream exists, extract reference audio track via FFmpeg (isolated childEnv)
+  const fileHash = createHash('sha1').update(`${absVideo}:${statSync(absVideo).size}:${Math.round(statSync(absVideo).mtimeMs)}`).digest('hex').slice(0, 12)
+  const clipCap = Math.max(3, Math.min(180, Number(maxDurationSec) || 45))
+  if (hasAudioTrack) {
+    const mp3Path = join(targetOutDir, `ref-audio-${fileHash}.mp3`)
+    const wavPath = join(targetOutDir, `ref-audio-${fileHash}.wav`)
+    const mp3Args = ['-y', '-hide_banner', '-loglevel', 'error', '-i', absVideo, '-vn', '-t', String(clipCap), '-acodec', 'libmp3lame', '-b:a', '192k', '-ar', '44100', '-ac', '2', mp3Path]
+    const r1 = await runCommandFn(ffmpeg, mp3Args, { env: childEnv, timeoutMs: 60_000, signal })
+    if (r1 && r1.code === 0 && existsSync(mp3Path) && statSync(mp3Path).size > 0) {
+      return {
+        ok: true,
+        mode: 'audio-extracted',
+        hasAudioTrack: true,
+        extractedAudioPath: mp3Path,
+        durationSec,
+        styleMeta,
+        tmpDirUsed: childEnv.TMP,
+      }
+    }
+    // Fallback to universal PCM WAV if libmp3lame is unavailable in bundled FFmpeg
+    const wavArgs = ['-y', '-hide_banner', '-loglevel', 'error', '-i', absVideo, '-vn', '-t', String(clipCap), '-acodec', 'pcm_s16le', '-ar', '44100', '-ac', '2', wavPath]
+    const r2 = await runCommandFn(ffmpeg, wavArgs, { env: childEnv, timeoutMs: 60_000, signal })
+    if (r2 && r2.code === 0 && existsSync(wavPath) && statSync(wavPath).size > 0) {
+      return {
+        ok: true,
+        mode: 'audio-extracted',
+        hasAudioTrack: true,
+        extractedAudioPath: wavPath,
+        durationSec,
+        styleMeta,
+        tmpDirUsed: childEnv.TMP,
+      }
+    }
+    return {
+      ok: true,
+      mode: 'style-metadata-only',
+      hasAudioTrack: true,
+      extractedAudioPath: '',
+      extractError: String(r2?.stderr || r1?.stderr || 'FFmpeg 音轨抽离失败，已回退为视频曲风元数据提取').slice(0, 240),
+      durationSec,
+      styleMeta,
+      tmpDirUsed: childEnv.TMP,
+    }
+  }
+
+  return {
+    ok: true,
+    mode: 'style-metadata-only',
+    hasAudioTrack: false,
+    extractedAudioPath: '',
+    durationSec,
+    styleMeta,
+    tmpDirUsed: childEnv.TMP,
+  }
+}
+
+function normalizeCoupleNames(coupleNames) {
+  if (!coupleNames) return { list: [], display: '' }
+  if (typeof coupleNames === 'string') {
+    const list = coupleNames
+      .split(/[,，、&＆/|+]+|\s+and\s+|\s+与\s+|\s+和\s+/i)
+      .map((s) => s.trim())
+      .filter(Boolean)
+    return { list, display: list.join(' & ') || coupleNames.trim() }
+  }
+  if (Array.isArray(coupleNames)) {
+    const list = coupleNames.map((s) => String(s || '').trim()).filter(Boolean)
+    return { list, display: list.join(' & ') }
+  }
+  if (typeof coupleNames === 'object') {
+    const list = [coupleNames.groom, coupleNames.bride, coupleNames.partnerA, coupleNames.partnerB].map((s) => String(s || '').trim()).filter(Boolean)
+    return { list, display: list.join(' & ') }
+  }
+  return { list: [], display: '' }
+}
+
+/**
+ * Build or enrich wedding custom lyrics with couple names (`coupleNames`) and landmark (`landmark`)
+ * for Suno / MiniMax Music 3.0.
+ */
+export function buildWeddingCustomLyrics({
+  customLyrics = '',
+  lyrics = '',
+  coupleNames = '',
+  landmark = '',
+  prompt = '',
+  instrumental = false,
+} = {}) {
+  const { list: namesList, display: coupleDisplay } = normalizeCoupleNames(coupleNames)
+  const cleanLandmark = String(landmark || '').trim()
+  const baseLyrics = String(customLyrics || lyrics || '').trim()
+
+  if (!coupleDisplay && !cleanLandmark && !customLyrics) {
+    return { applied: false, lyrics: baseLyrics, coupleNames: namesList, coupleDisplay: '', landmark: '' }
+  }
+  if (instrumental) {
+    const note = [coupleDisplay ? `新人：${coupleDisplay}` : '', cleanLandmark ? `定情地标：${cleanLandmark}` : ''].filter(Boolean).join(' · ')
+    return {
+      applied: Boolean(note || customLyrics),
+      lyrics: baseLyrics || `[Instrumental]\n${note || prompt}`,
+      coupleNames: namesList,
+      coupleDisplay,
+      landmark: cleanLandmark,
+    }
+  }
+
+  if (baseLyrics) {
+    const missingNames = namesList.filter((n) => !baseLyrics.includes(n))
+    const missingLandmark = cleanLandmark && !baseLyrics.includes(cleanLandmark)
+    if (missingNames.length === 0 && !missingLandmark) {
+      return { applied: true, lyrics: baseLyrics, coupleNames: namesList, coupleDisplay, landmark: cleanLandmark, enriched: false }
+    }
+    const chorusLine =
+      coupleDisplay && cleanLandmark
+        ? `${coupleDisplay}，在${cleanLandmark}许下三生不渝的诺言`
+        : coupleDisplay
+          ? `${coupleDisplay}，执手走过山海与流年`
+          : `在${cleanLandmark}的星光下，铭记此刻永恒誓言`
+    let merged
+    if (/\[Chorus\]/i.test(baseLyrics)) {
+      merged = baseLyrics.replace(/(\[Chorus\][^\n]*\n?)/i, `$1${chorusLine}\n`)
+    } else {
+      merged = `${baseLyrics}\n\n[Chorus]\n${chorusLine}`
+    }
+    return { applied: true, lyrics: merged.trim(), coupleNames: namesList, coupleDisplay, landmark: cleanLandmark, enriched: true }
+  }
+
+  const pairText = coupleDisplay || '你与我'
+  const placeText = cleanLandmark || '初遇的灯火阑珊'
+  const generated = [
+    '[Verse 1]',
+    `风轻轻吹过${placeText}的晚霞`,
+    '时光把初见的悸动写进心底',
+    '跨越前世与今生的千山万水',
+    '只为这一刻并肩站在花海中央',
+    '',
+    '[Pre-Chorus]',
+    '琴弦渐起，星河落进眼眸',
+    '所有的等待都有了温柔的答案',
+    '',
+    '[Chorus]',
+    `${pairText}，在${placeText}写下永恒誓言`,
+    '无论岁月流转，十指紧扣永不离散',
+    `${pairText}，以爱为名奔赴下一个春天`,
+    '三生烟火里，你是我唯一的彼岸',
+    '',
+    '[Outro]',
+    `回望${placeText}微光，余生皆是晴朗`,
+  ].join('\n')
+
+  return { applied: true, lyrics: generated, coupleNames: namesList, coupleDisplay, landmark: cleanLandmark, enriched: true }
 }
 
 // `<workspace root>/.dsh-video-cloud-media.json` (CONFIG_FILENAME); DSH_VIDEO_CLOUD_MEDIA_CONFIG redirects it (tests)
@@ -282,6 +972,7 @@ export function loadCloudMediaConfig() {
     image: createDefaultCategoryConfig('image'),
     video: createDefaultCategoryConfig('video'),
     audio: createDefaultCategoryConfig('audio'),
+    compute: normalizeComputeConfig(null),
     autoUseCloudBroll: false,
     // free stock libraries (Pexels / Pixabay) — saved from the Studio, override .env PEXELS_API_KEY / PIXABAY_API_KEY
     stock: applyStockKeyPatch({}),
@@ -300,6 +991,7 @@ export function loadCloudMediaConfig() {
           }
         }
       }
+      defaults.compute = normalizeComputeConfig(parsed?.compute)
       if (typeof parsed?.autoUseCloudBroll === 'boolean') defaults.autoUseCloudBroll = parsed.autoUseCloudBroll
       if (parsed?.stock && typeof parsed.stock === 'object') defaults.stock = applyStockKeyPatch(parsed.stock)
       if (parsed?.updatedAt) defaults.updatedAt = parsed.updatedAt
@@ -321,6 +1013,9 @@ export function getCloudMediaConfigSummary() {
     autoUseCloudBroll: cfg.autoUseCloudBroll,
     updatedAt: cfg.updatedAt,
     presets: CLOUD_MEDIA_PRESETS,
+    computePresets: getCloudComputePresets(),
+    compute: maskComputeConfig(cfg.compute),
+    videoCapabilities: VIDEO_PROVIDER_CAPABILITIES,
   }
   for (const cat of ['image', 'video', 'audio']) {
     const item = cfg[cat]
@@ -361,6 +1056,9 @@ export function saveCloudMediaConfig(patch = {}) {
     delete cur[cat].clearApiKey
     delete cur[cat].hasApiKey
     delete cur[cat].apiKeyMasked
+  }
+  if (patch?.compute && typeof patch.compute === 'object' && !Array.isArray(patch.compute)) {
+    cur.compute = applyComputeConfigPatch(cur.compute, patch.compute)
   }
   if (typeof patch?.autoUseCloudBroll === 'boolean') {
     cur.autoUseCloudBroll = patch.autoUseCloudBroll
@@ -436,6 +1134,26 @@ export function joinUrl(base = '', endpoint = '') {
   return `${b}/${e.replace(/^\/+/, '')}`
 }
 
+/**
+ * Resolve a provider-returned media URL (absolute or root-relative like `/v1/videos/{id}/content`)
+ * against the configured gateway `baseUrl`.
+ */
+export function resolveRelativeMediaUrl(rawUrl = '', baseUrl = '') {
+  const u = String(rawUrl || '').trim()
+  if (!u) return ''
+  if (/^(?:https?:\/\/|data:)/i.test(u)) return u
+  const b = String(baseUrl || '').trim()
+  if (!b) return u
+  if (u.startsWith('/')) {
+    try {
+      return new URL(u, b).toString()
+    } catch {
+      return joinUrl(b, u)
+    }
+  }
+  return joinUrl(b, u)
+}
+
 async function sleepMs(ms, signal) {
   if (signal?.aborted) throw new Error('Cloud media generation aborted')
   await new Promise((resolveWait, rejectWait) => {
@@ -483,7 +1201,17 @@ async function fetchJsonChecked(fetchFn, url, init, label = 'Cloud API') {
   return { json: json ?? { rawText: text }, contentType: ct, status: resp.status }
 }
 
-async function materializeOutputAsset({ fetchFn, resultVal, resultFormat = 'url', outDir, baseName, defaultExt, signal }) {
+async function materializeOutputAsset({
+  fetchFn,
+  resultVal,
+  resultFormat = 'url',
+  outDir,
+  baseName,
+  defaultExt,
+  signal,
+  authHeaders = null,
+  authOrigin = '',
+}) {
   mkdirSync(outDir, { recursive: true })
   if (Buffer.isBuffer(resultVal)) {
     const outPath = join(outDir, `${baseName}${defaultExt}`)
@@ -505,7 +1233,15 @@ async function materializeOutputAsset({ fetchFn, resultVal, resultFormat = 'url'
     return outPath
   }
   if (/^https?:\/\//i.test(str)) {
-    const dl = await fetchFn(str, { method: 'GET', signal })
+    let dlHeaders = undefined
+    if (authHeaders && authOrigin) {
+      try {
+        if (new URL(str).origin === authOrigin) {
+          dlHeaders = { ...authHeaders }
+        }
+      } catch {}
+    }
+    const dl = await fetchFn(str, { method: 'GET', ...(dlHeaders ? { headers: dlHeaders } : {}), signal })
     if (!dl.ok) throw new Error(`下载云端生成文件失败 (HTTP ${dl.status}): ${str.slice(0, 120)}`)
     const buf = Buffer.from(await dl.arrayBuffer())
     const urlExt = extname(new URL(str).pathname || '').toLowerCase()
@@ -648,16 +1384,18 @@ const PROTOCOL_ADAPTERS = {
       const size = openAiImageSize(vars.model, catCfg.providerId, aspectRatio)
       onProgress?.({ stage: 'cloud-submit', progress: 35, message: `正在调用云端生图模型 (${vars.model})...` })
       const body = { model: vars.model, prompt: vars.prompt, n: 1, size }
-      // Seedream 4.0+ multi-image reference (character consistency)
+      // Seedream 4.0+ / Heyang / Magpie multi-image reference (character & story asset consistency)
       if (refs?.mode === 'image-array' && refs.images.length > 0) body.image = refs.images.map((r) => r.dataUri)
+      const headers = { 'Content-Type': 'application/json', ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}) }
       const res = await fetchJsonChecked(
         fetchFn,
         url,
-        { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` }, body: JSON.stringify(body), signal },
+        { method: 'POST', headers, body: JSON.stringify(body), signal },
         'Cloud Image API',
       )
       const item = res.json?.data?.[0] || {}
-      return { result: { resultVal: item.url || item.b64_json || '', resultFormat: item.url ? 'url' : 'base64', raw: res.json } }
+      const resolvedUrl = item.url ? resolveRelativeMediaUrl(item.url, catCfg.baseUrl || 'https://api.openai.com/v1') : ''
+      return { result: { resultVal: resolvedUrl || item.b64_json || '', resultFormat: resolvedUrl ? 'url' : 'base64', raw: res.json } }
     },
   },
 
@@ -670,8 +1408,18 @@ const PROTOCOL_ADAPTERS = {
       const height = aspectRatio === '9:16' ? 1344 : aspectRatio === '1:1' ? 1024 : aspectRatio === '3:4' ? 1184 : aspectRatio === '4:3' ? 896 : 768
       const body = { prompt: vars.prompt, width, height }
       if (refs?.mode === 'bfl-image-prompt' && refs.images[0]) {
-        if (/kontext/i.test(submitUrl)) body.input_image = refs.images[0].base64
-        else body.image_prompt = refs.images[0].base64
+        const isKontext = /kontext/i.test(submitUrl) || /kontext/i.test(vars.model || '')
+        if (isKontext) {
+          body.input_image = refs.images[0].base64
+          for (let i = 1; i < Math.min(refs.images.length, 4); i++) {
+            body[`input_image_${i + 1}`] = refs.images[i].base64
+          }
+        } else {
+          body.image_prompt = refs.images[0].base64
+          if (refs.images.length > 1) {
+            body.image_prompts = refs.images.map((r) => r.base64)
+          }
+        }
       }
       const sub = await fetchJsonChecked(
         fetchFn,
@@ -730,6 +1478,9 @@ const PROTOCOL_ADAPTERS = {
       if (refs?.mode === 'kling-image-ref' && refs.images[0]) {
         payload.image = refs.images[0].base64
         if (/v1-5/i.test(payload.model_name)) payload.image_reference = refs.images[0].type === 'face' ? 'face' : 'subject'
+        if (refs.images.length > 1) {
+          payload.reference_images = refs.images.map((r) => ({ image: r.base64, type: r.type === 'face' ? 'face' : 'subject' }))
+        }
       }
       const sub = await fetchJsonChecked(
         fetchFn,
@@ -762,11 +1513,19 @@ const PROTOCOL_ADAPTERS = {
 
   'volcengine-seedance': {
     async submit(ctx) {
-      const { catCfg, vars, aspectRatio, durationSec, imageUrl, apiKey, fetchFn, signal, onProgress, refs } = ctx
+      const { catCfg, vars, aspectRatio, durationSec, firstFrame, lastFrame, referenceVideo, apiKey, fetchFn, signal, onProgress, refs } = ctx
       const url = joinUrl(catCfg.baseUrl || 'https://ark.cn-beijing.volces.com/api/v3', catCfg.endpoint || '/contents/generations/tasks')
       const contentArr = [{ type: 'text', text: `${vars.prompt} --ratio ${aspectRatio} --duration ${Math.max(4, Math.min(12, Math.round(Number(durationSec) || 5)))}` }]
-      if (imageUrl) contentArr.push({ type: 'image_url', image_url: { url: imageUrl }, role: 'first_frame' })
-      else if (refs?.mode === 'seedance-reference') {
+      if (firstFrame?.urlOrDataUri) {
+        contentArr.push({ type: 'image_url', image_url: { url: firstFrame.urlOrDataUri }, role: 'first_frame' })
+      }
+      if (lastFrame?.urlOrDataUri) {
+        contentArr.push({ type: 'image_url', image_url: { url: lastFrame.urlOrDataUri }, role: 'last_frame' })
+      }
+      if (referenceVideo?.urlOrDataUri) {
+        contentArr.push({ type: 'video_url', video_url: { url: referenceVideo.urlOrDataUri }, role: 'reference_video' })
+      }
+      if (!firstFrame?.urlOrDataUri && refs?.mode === 'seedance-reference') {
         for (const r of refs.images) contentArr.push({ type: 'image_url', image_url: { url: r.dataUri }, role: 'reference_image' })
       }
       onProgress?.({ stage: 'cloud-submit', progress: 20, message: `正在提交火山方舟 Seedance 视频任务 (${vars.model})...` })
@@ -806,8 +1565,12 @@ const PROTOCOL_ADAPTERS = {
 
   'kling-video': {
     async submit(ctx) {
-      const { catCfg, vars, aspectRatio, durationSec, imageUrl, apiKey, fetchFn, signal, onProgress } = ctx
-      const ep = imageUrl ? '/v1/videos/image2video' : (catCfg.endpoint || '/v1/videos/text2video')
+      const { catCfg, vars, aspectRatio, durationSec, firstFrame, lastFrame, referenceVideo, apiKey, fetchFn, signal, onProgress } = ctx
+      const ep = referenceVideo?.urlOrDataUri
+        ? catCfg.extraParams?.v2vEndpoint || '/v1/videos/video2video'
+        : firstFrame?.urlOrDataUri || lastFrame?.urlOrDataUri
+          ? '/v1/videos/image2video'
+          : catCfg.endpoint || '/v1/videos/text2video'
       const url = joinUrl(catCfg.baseUrl || 'https://api.klingai.com', ep)
       const payload = {
         model_name: vars.model || 'kling-v2-6',
@@ -815,7 +1578,9 @@ const PROTOCOL_ADAPTERS = {
         duration: String(Number(durationSec) >= 8 ? 10 : 5),
         aspect_ratio: aspectRatio,
         mode: 'std',
-        ...(imageUrl ? { image: imageUrl } : {}),
+        ...(firstFrame?.urlOrDataUri ? { image: firstFrame.urlOrDataUri } : {}),
+        ...(lastFrame?.urlOrDataUri ? { image_tail: lastFrame.urlOrDataUri } : {}),
+        ...(referenceVideo?.urlOrDataUri ? { video_url: referenceVideo.urlOrDataUri, reference_video: referenceVideo.urlOrDataUri } : {}),
       }
       onProgress?.({ stage: 'cloud-submit', progress: 20, message: `正在提交可灵 Kling 视频任务 (${payload.model_name})...` })
       const sub = await fetchJsonChecked(
@@ -849,10 +1614,15 @@ const PROTOCOL_ADAPTERS = {
 
   'minimax-hailuo': {
     async submit(ctx) {
-      const { catCfg, vars, imageUrl, apiKey, fetchFn, signal, refs } = ctx
+      const { catCfg, vars, firstFrame, lastFrame, apiKey, fetchFn, signal, refs } = ctx
       const base = catCfg.baseUrl || 'https://api.minimaxi.com'
       const url = joinUrl(base, catCfg.endpoint || '/v1/video_generation')
-      const body = { model: vars.model || 'MiniMax-Hailuo-02', prompt: vars.prompt, ...(imageUrl ? { first_frame_image: imageUrl } : {}) }
+      const body = {
+        model: vars.model || 'MiniMax-Hailuo-02',
+        prompt: vars.prompt,
+        ...(firstFrame?.urlOrDataUri ? { first_frame_image: firstFrame.urlOrDataUri } : {}),
+        ...(lastFrame?.urlOrDataUri ? { last_frame_image: lastFrame.urlOrDataUri } : {}),
+      }
       if (refs?.mode === 'minimax-subject' && refs.images[0]) body.subject_reference = [{ type: 'character', image: [refs.images[0].dataUri] }]
       const sub = await fetchJsonChecked(
         fetchFn,
@@ -890,35 +1660,85 @@ const PROTOCOL_ADAPTERS = {
 
   'openai-video': {
     async submit(ctx) {
-      const { catCfg, vars, aspectRatio, durationSec, apiKey, fetchFn, signal } = ctx
-      const url = joinUrl(catCfg.baseUrl || 'https://api.openai.com/v1', catCfg.endpoint || '/videos/generations')
+      const { catCfg, vars, aspectRatio, durationSec, firstFrame, lastFrame, referenceVideo, refs, apiKey, fetchFn, signal } = ctx
+      const base = catCfg.baseUrl || 'https://api.openai.com/v1'
+      const endpoint = catCfg.endpoint || '/videos/generations'
+      const url = joinUrl(base, endpoint)
+      const body = {
+        model: vars.model || 'sora-2',
+        prompt: vars.prompt,
+        duration: Number(durationSec) || 5,
+        aspect_ratio: aspectRatio,
+        ...(firstFrame?.urlOrDataUri ? { first_frame_image: firstFrame.urlOrDataUri, image_url: firstFrame.urlOrDataUri } : {}),
+        ...(lastFrame?.urlOrDataUri ? { last_frame_image: lastFrame.urlOrDataUri } : {}),
+        ...(referenceVideo?.urlOrDataUri ? { reference_video: referenceVideo.urlOrDataUri } : {}),
+        ...(refs?.images?.length ? { reference_images: refs.images.map((r) => r.dataUri) } : {}),
+      }
+      const headers = { 'Content-Type': 'application/json', ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}) }
       const res = await fetchJsonChecked(
         fetchFn,
         url,
         {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
-          body: JSON.stringify({ model: vars.model || 'sora-2', prompt: vars.prompt, duration: Number(durationSec) || 5, aspect_ratio: aspectRatio }),
+          headers,
+          body: JSON.stringify(body),
           signal,
         },
         'OpenAI Video',
       )
-      const directUrl = res.json?.data?.[0]?.url || res.json?.video_url || res.json?.url
-      if (directUrl) return { result: { resultVal: directUrl, resultFormat: 'url', raw: res.json } }
-      if (res.json?.id) return { taskId: String(res.json.id), resume: {} }
+      const directRaw =
+        res.json?.data?.[0]?.url ||
+        res.json?.video?.url ||
+        res.json?.video_url ||
+        res.json?.output?.video_url ||
+        res.json?.output?.url ||
+        res.json?.result?.url ||
+        res.json?.url ||
+        ''
+      if (directRaw) {
+        return { result: { resultVal: resolveRelativeMediaUrl(directRaw, base), resultFormat: 'url', raw: res.json } }
+      }
+      const taskId =
+        res.json?.id ||
+        res.json?.request_id ||
+        res.json?.task_id ||
+        res.json?.data?.id ||
+        res.json?.data?.request_id ||
+        res.json?.data?.task_id ||
+        ''
+      if (taskId) return { taskId: String(taskId), resume: { endpoint } }
       throw providerError(`云端 video 生成任务未返回有效结果: ${JSON.stringify(res.json).slice(0, 200)}`)
     },
     async poll(ctx, job) {
       const { catCfg, apiKey, fetchFn, signal, onProgress, pollIntervalMs, maxPolls } = ctx
-      const url = joinUrl(catCfg.baseUrl || 'https://api.openai.com/v1', catCfg.endpoint || '/videos/generations')
+      const base = catCfg.baseUrl || 'https://api.openai.com/v1'
+      const endpoint = job.resume?.endpoint || catCfg.endpoint || '/videos/generations'
+      const url = joinUrl(base, endpoint)
       const pollUrl = `${url}/${encodeURIComponent(job.taskId)}`
+      const headers = apiKey ? { Authorization: `Bearer ${apiKey}` } : {}
       for (let i = 0; i < maxPolls; i++) {
         onProgress?.({ stage: 'cloud-poll', progress: Math.min(88, 26 + i * 2), message: `云端视频生成中 (${job.taskId} · 第 ${i + 1} 次查询)...` })
-        const pr = await fetchJsonChecked(fetchFn, pollUrl, { method: 'GET', headers: { Authorization: `Bearer ${apiKey}` }, signal }, 'OpenAI Video Poll')
-        const u = pr.json?.data?.[0]?.url || pr.json?.video_url || pr.json?.output?.url
-        if (u) return { resultVal: u, resultFormat: 'url', raw: pr.json }
-        if (['failed', 'error'].includes(String(pr.json?.status || '').toLowerCase())) {
-          throw terminalTaskError(`云端视频生成失败: ${pr.json?.error?.message || pr.json?.status}`, { providerCode: pr.json?.error?.code ?? '' })
+        const pr = await fetchJsonChecked(fetchFn, pollUrl, { method: 'GET', headers, signal }, 'OpenAI Video Poll')
+        const st = String(pr.json?.status || pr.json?.state || '').trim().toLowerCase()
+        if (['failed', 'error', 'cancelled', 'canceled', 'expired', 'moderated'].includes(st)) {
+          throw terminalTaskError(`云端视频生成失败: ${pr.json?.error?.message || pr.json?.message || pr.json?.status}`, {
+            providerCode: pr.json?.error?.code ?? '',
+          })
+        }
+        const rawUrl =
+          pr.json?.data?.[0]?.url ||
+          pr.json?.video?.url ||
+          pr.json?.video_url ||
+          pr.json?.output?.video_url ||
+          pr.json?.output?.url ||
+          pr.json?.result?.url ||
+          pr.json?.url ||
+          ''
+        if (rawUrl) {
+          return { resultVal: resolveRelativeMediaUrl(rawUrl, base), resultFormat: 'url', raw: pr.json }
+        }
+        if (['succeeded', 'completed', 'done'].includes(st)) {
+          return { resultVal: `${pollUrl}/content`, resultFormat: 'url', raw: pr.json }
         }
         await sleepMs(pollIntervalMs, signal)
       }
@@ -928,22 +1748,30 @@ const PROTOCOL_ADAPTERS = {
 
   'suno-music': {
     async submit(ctx) {
-      const { catCfg, vars, lyrics, instrumental, apiKey, fetchFn, signal, onProgress } = ctx
+      const { catCfg, vars, effectiveLyrics, instrumental, referenceAudio, apiKey, fetchFn, signal, onProgress } = ctx
       const base = catCfg.baseUrl || 'https://api.sunoapi.org'
       const submitUrl = joinUrl(base, catCfg.endpoint || '/suno/submit/music')
       const payload = {
-        prompt: String(lyrics || '').trim() || vars.prompt,
+        prompt: String(effectiveLyrics || '').trim() || vars.prompt,
         gpt_description_prompt: vars.prompt,
         tags: vars.tags,
         title: vars.title,
         mv: vars.model || 'chirp-v4-5',
         make_instrumental: Boolean(instrumental),
+        ...(referenceAudio?.urlOrDataUri
+          ? {
+              reference_audio: referenceAudio.urlOrDataUri,
+              continue_clip_audio: referenceAudio.urlOrDataUri,
+              audio_mode: 'audio-to-audio',
+            }
+          : {}),
       }
+      const headers = { 'Content-Type': 'application/json', ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}) }
       onProgress?.({ stage: 'cloud-submit', progress: 22, message: `正在提交 Suno AI 音乐生成任务 (${payload.mv})...` })
       const sub = await fetchJsonChecked(
         fetchFn,
         submitUrl,
-        { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` }, body: JSON.stringify(payload), signal },
+        { method: 'POST', headers, body: JSON.stringify(payload), signal },
         'Suno Music API',
       )
       const directAudio = sub.json?.audio_url || sub.json?.data?.[0]?.audio_url
@@ -958,9 +1786,10 @@ const PROTOCOL_ADAPTERS = {
       const { catCfg, apiKey, fetchFn, signal, onProgress, pollIntervalMs, maxPolls } = ctx
       const base = catCfg.baseUrl || 'https://api.sunoapi.org'
       const pollUrl = joinUrl(base, `/suno/fetch/${encodeURIComponent(job.taskId)}`)
+      const headers = apiKey ? { Authorization: `Bearer ${apiKey}` } : {}
       for (let i = 0; i < maxPolls; i++) {
         onProgress?.({ stage: 'cloud-poll', progress: Math.min(88, 28 + i * 2), message: `Suno AI 编曲渲染中 (${job.taskId} · 第 ${i + 1} 次查询)...` })
-        const pr = await fetchJsonChecked(fetchFn, pollUrl, { method: 'GET', headers: { Authorization: `Bearer ${apiKey}` }, signal }, 'Suno Poll')
+        const pr = await fetchJsonChecked(fetchFn, pollUrl, { method: 'GET', headers, signal }, 'Suno Poll')
         const clips = Array.isArray(pr.json?.data?.data) ? pr.json.data.data : Array.isArray(pr.json?.data) ? pr.json.data : [pr.json?.data || pr.json]
         const readyClip = clips.find((c) => c?.audio_url && (!c?.status || ['complete', 'completed', 'SUCCESS', 'succeeded'].includes(String(c.status))))
         if (readyClip?.audio_url) return { resultVal: readyClip.audio_url, resultFormat: 'url', raw: pr.json }
@@ -976,23 +1805,30 @@ const PROTOCOL_ADAPTERS = {
 
   'minimax-music': {
     async submit(ctx) {
-      const { catCfg, vars, instrumental, apiKey, fetchFn, signal, onProgress } = ctx
+      const { catCfg, vars, instrumental, referenceAudio, apiKey, fetchFn, signal, onProgress } = ctx
       const url = joinUrl(catCfg.baseUrl || 'https://api.minimaxi.com', catCfg.endpoint || '/v1/music_generation')
       const musicModel = vars.model || 'music-3.0'
       onProgress?.({ stage: 'cloud-submit', progress: 35, message: `正在调用 MiniMax 音乐大模型 (${musicModel})...` })
+      const body = {
+        model: musicModel,
+        prompt: vars.prompt,
+        lyrics: vars.lyrics,
+        ...(instrumental ? { is_instrumental: true } : {}),
+        ...(referenceAudio?.urlOrDataUri
+          ? {
+              reference_audio: referenceAudio.urlOrDataUri,
+              refer_voice: referenceAudio.urlOrDataUri,
+            }
+          : {}),
+        audio_setting: { sample_rate: 44100, bitrate: 256000, format: 'mp3' },
+      }
       const res = await fetchJsonChecked(
         fetchFn,
         url,
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
-          body: JSON.stringify({
-            model: musicModel,
-            prompt: vars.prompt,
-            lyrics: vars.lyrics,
-            ...(instrumental ? { is_instrumental: true } : {}),
-            audio_setting: { sample_rate: 44100, bitrate: 256000, format: 'mp3' },
-          }),
+          body: JSON.stringify(body),
           signal,
         },
         'MiniMax Music',
@@ -1007,21 +1843,23 @@ const PROTOCOL_ADAPTERS = {
 
   'minimax-speech': {
     async submit(ctx) {
-      const { catCfg, vars, apiKey, fetchFn, signal } = ctx
+      const { catCfg, vars, referenceAudio, apiKey, fetchFn, signal } = ctx
       const url = joinUrl(catCfg.baseUrl || 'https://api.minimaxi.com', catCfg.endpoint || '/v1/t2a_v2')
+      const body = {
+        model: vars.model || 'speech-2.6-hd',
+        text: vars.prompt,
+        stream: false,
+        voice_setting: { voice_id: 'male-qn-qingse', speed: 1.0, vol: 1.0, pitch: 0 },
+        ...(referenceAudio?.urlOrDataUri ? { reference_audio: referenceAudio.urlOrDataUri } : {}),
+        audio_setting: { sample_rate: 32000, bitrate: 128000, format: 'mp3', channel: 1 },
+      }
       const res = await fetchJsonChecked(
         fetchFn,
         url,
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
-          body: JSON.stringify({
-            model: vars.model || 'speech-2.6-hd',
-            text: vars.prompt,
-            stream: false,
-            voice_setting: { voice_id: 'male-qn-qingse', speed: 1.0, vol: 1.0, pitch: 0 },
-            audio_setting: { sample_rate: 32000, bitrate: 128000, format: 'mp3', channel: 1 },
-          }),
+          body: JSON.stringify(body),
           signal,
         },
         'MiniMax Speech',
@@ -1097,20 +1935,30 @@ export function resolveReferenceImageCapability(catCfg = {}, protocol = '', cate
   if (protocol === 'custom') {
     const tpl = String(catCfg?.custom?.bodyTemplateJson || '')
     if (/\{\{\s*referenceImages(?:Json)?\s*\}\}|\{\{\s*referenceImage\s*\}\}/.test(tpl)) {
-      return { supported: true, mode: 'custom-template', maxImages: 4, reason: '自定义模板声明了 {{referenceImagesJson}} / {{referenceImage}}' }
+      return { supported: true, mode: 'custom-template', maxImages: 6, reason: '自定义模板声明了 {{referenceImagesJson}} / {{referenceImage}}' }
     }
     return { supported: false, mode: 'text', maxImages: 0, reason: '自定义模板未声明参考图变量，改为注入角色文字设定' }
   }
   if (category === 'image') {
-    if (protocol === 'openai-image' && (forced || (pid === 'volcengine-seedream' && /seedream-(?:[4-9]|\d{2})|seededit/i.test(m)))) {
-      return { supported: true, mode: 'image-array', maxImages: 6, reason: 'Seedream 4.0+ 多图参考' }
+    if (
+      protocol === 'openai-image' &&
+      (forced ||
+        pid === 'heyang-compute-image' ||
+        pid === 'local-magpie-image' ||
+        /seedream-(?:[4-9]|\d{2})|seededit|kontext/i.test(m) ||
+        (pid === 'volcengine-seedream' && /seedream-(?:[4-9]|\d{2})|seededit/i.test(m)))
+    ) {
+      return { supported: true, mode: 'image-array', maxImages: 6, reason: 'Seedream 4.0+ / 聚合网关多图参考' }
     }
-    if (protocol === 'kling-image') return { supported: true, mode: 'kling-image-ref', maxImages: 1, reason: '可灵 Kling 图像参考' }
-    if (protocol === 'bfl-flux') return { supported: true, mode: 'bfl-image-prompt', maxImages: 1, reason: 'Flux image_prompt / Kontext input_image' }
+    if (protocol === 'kling-image') return { supported: true, mode: 'kling-image-ref', maxImages: 4, reason: '可灵 Kling 单/多图主体与人脸参考' }
+    if (protocol === 'bfl-flux') return { supported: true, mode: 'bfl-image-prompt', maxImages: 4, reason: 'Flux image_prompt / Kontext 多图 input_image' }
   }
   if (category === 'video') {
     if (protocol === 'volcengine-seedance' && (forced || /i2v|ref/i.test(m))) return { supported: true, mode: 'seedance-reference', maxImages: 4, reason: 'Seedance 参考图生视频' }
     if (protocol === 'minimax-hailuo' && (forced || /^s2v/i.test(m))) return { supported: true, mode: 'minimax-subject', maxImages: 1, reason: 'MiniMax S2V 主体参考' }
+    if (protocol === 'openai-video' && (forced || pid === 'heyang-compute-video' || pid === 'local-magpie-video' || pid === 'runway-video')) {
+      return { supported: true, mode: 'openai-video-ref', maxImages: 4, reason: '聚合/Runway 视频多参考图' }
+    }
   }
   return { supported: false, mode: 'text', maxImages: 0, reason: '该服务商/模型不支持参考图，改为注入角色文字设定' }
 }
@@ -1353,14 +2201,26 @@ export async function generateCloudMediaAsset(options = {}) {
   loadEnv()
   const {
     projectDir = '',
+    projectId = '',
     category = 'image',
     prompt = '',
     lyrics = '',
+    customLyrics = '',
+    coupleNames = '',
+    landmark = '',
     tags = '',
     title = '',
     durationSec = 5,
     aspectRatio = '16:9',
     imageUrl = '',
+    firstFramePath = '',
+    lastFramePath = '',
+    firstFrameUrl = '',
+    lastFrameUrl = '',
+    referenceVideoPath = '',
+    referenceVideoUrl = '',
+    referenceAudioPath = '',
+    referenceAudioUrl = '',
     instrumental = false,
     stageOnly = false,
     sceneId = '',
@@ -1372,18 +2232,32 @@ export async function generateCloudMediaAsset(options = {}) {
     signal,
     onProgress,
     forceNew = false,
+    resumeTaskId = '',
     ledger = true,
     budget = null,
     runId = '',
+    costCny,
     characterIds = [],
     useCharacterRefs = true,
     characterLibraryPath = '',
+    useStoryAssetRefs = true,
+    assetRefCodes = [],
     resubmitHoldMs,
     // { subdir: 'output/covers/ai-raw', prefix: 'ai-raw' }: save the result as a plain project file there (no assets.json
     // registration, no staging, no script binding) — used by the publish-pack cover studio
     fileOutput = null,
-    // absolute paths of extra reference images (image-to-image) for providers that support reference images
+    // paths of extra reference images (image-to-image / multi-ref) — supports both `refImagePaths` and legacy `referenceImages`
+    refImagePaths = [],
     referenceImages = [],
+    // Dual-track / anti-silent-billing circuit breaker controls
+    preferMagpie = false,
+    enforceMagpieGuard = false,
+    useDualTrack = false,
+    magpieBaseUrl = '',
+    magpieAvailable,
+    probeMagpieFn = null,
+    paidFallbackProvider = null,
+    runCommandFn = null,
   } = options
 
   if (!['image', 'video', 'audio'].includes(category)) {
@@ -1398,42 +2272,209 @@ export async function generateCloudMediaAsset(options = {}) {
     fileOut = { subdir: sub, prefix: String(fileOutput.prefix || 'cloud').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 24) || 'cloud' }
   }
   const cleanPrompt = String(prompt || '').trim()
-  if (!cleanPrompt && !String(lyrics || '').trim()) {
+  const weddingLyricsInfo =
+    category === 'audio'
+      ? buildWeddingCustomLyrics({ customLyrics, lyrics, coupleNames, landmark, prompt: cleanPrompt, instrumental })
+      : { applied: false, lyrics: String(lyrics || '').trim(), coupleNames: [], coupleDisplay: '', landmark: '' }
+  const effectiveLyrics = weddingLyricsInfo.lyrics || String(lyrics || '').trim()
+
+  if (!cleanPrompt && !effectiveLyrics) {
     throw new Error('请填写生成提示词 prompt（或音乐歌词 lyrics）')
   }
 
   const cfg = loadCloudMediaConfig()
-  const catCfg = providerOverride
+  let catCfg = providerOverride
     ? {
         ...cfg[category],
         ...providerOverride,
         custom: { ...cfg[category].custom, ...(providerOverride.custom || {}) },
       }
-    : cfg[category]
+    : { ...cfg[category], custom: { ...(cfg[category]?.custom || {}) } }
+
+  const fetchFn = fetchImpl || globalThis.fetch
+
+  // 1. Pre-flight V2V capability check: fail fast BEFORE billing, ledger write, or network submission!
+  const hasRefVideoInput = Boolean(String(referenceVideoPath || referenceVideoUrl || '').trim())
+  const videoCap = category === 'video' ? getVideoProviderCapability(catCfg, catCfg.protocol, catCfg.model) : null
+  if (category === 'video' && hasRefVideoInput && !videoCap?.supportsReferenceVideo) {
+    throw new UnsupportedV2vEngineError(
+      `视频引擎「${videoCap?.label || catCfg.providerId || catCfg.protocol}」不支持参考视频（V2V）输入，已在发起请求前拦截以避免无效扣费。请切换至 Seedance / 可灵 Kling / Runway / Custom HTTP 等支持 V2V 的引擎。`,
+      {
+        providerId: catCfg.providerId || '',
+        protocol: catCfg.protocol || '',
+        model: catCfg.model || '',
+        capabilities: videoCap,
+      },
+    )
+  }
+
+  // 2. Dual-key anti-silent-billing circuit breaker (allow_paid_fallback / allowPaidFallback, strict `=== true`)
+  const hasDualKeyOption = 'allowPaidFallback' in options || 'allow_paid_fallback' in options
+  const isMagpieProvider =
+    String(catCfg.providerId || '').startsWith('local-magpie') ||
+    String(catCfg.baseUrl || '').includes('127.0.0.1:3425')
+  const isHeyangProvider = String(catCfg.providerId || '').startsWith('heyang-compute')
+  const shouldRunMagpieGuard =
+    hasDualKeyOption ||
+    enforceMagpieGuard === true ||
+    preferMagpie === true ||
+    useDualTrack === true ||
+    typeof magpieAvailable === 'boolean' ||
+    typeof probeMagpieFn === 'function' ||
+    Boolean(String(magpieBaseUrl || '').trim()) ||
+    isMagpieProvider ||
+    (isHeyangProvider && cfg.compute?.activeTrack === 'local-magpie') ||
+    cfg.compute?.magpieGuardEnabled === true ||
+    process.env.DSH_CLOUD_ENFORCE_MAGPIE_GUARD === '1'
+
+  let computeTrack = isMagpieProvider ? 'local-magpie' : isHeyangProvider ? 'heyang-compute' : 'byok'
+  let paidFallbackUsed = false
+  let magpieProbeResult = null
+  if (shouldRunMagpieGuard) {
+    const resolvedMagpieBase = String(magpieBaseUrl || cfg.compute?.tracks?.magpie?.baseUrl || MAGPIE_LOCAL_BASE_URL).trim()
+    const guard = await guardPaidFallback({
+      allowPaidFallback: options.allowPaidFallback,
+      allow_paid_fallback: options.allow_paid_fallback,
+      magpieBaseUrl: resolvedMagpieBase,
+      magpieHealthPath: cfg.compute?.tracks?.magpie?.healthPath || '/models',
+      magpieTimeoutMs: cfg.compute?.tracks?.magpie?.probeTimeoutMs || 1500,
+      magpieAvailable,
+      probeMagpieFn,
+      fetchImpl: fetchFn,
+      signal,
+      targetProvider: catCfg.providerId || catCfg.protocol || '',
+    })
+    magpieProbeResult = guard.magpie
+    const routeToMagpie =
+      guard.track === 'local-magpie' &&
+      (isMagpieProvider || preferMagpie || !providerOverride || !guard.paidAllowed)
+    if (routeToMagpie) {
+      const magpiePreset = CLOUD_MEDIA_PRESETS[category].find((p) => p.id === `local-magpie-${category}`)
+      catCfg = {
+        ...catCfg,
+        providerId: magpiePreset?.id || `local-magpie-${category}`,
+        protocol: magpiePreset?.protocol || catCfg.protocol,
+        baseUrl: resolvedMagpieBase,
+        endpoint: magpiePreset?.endpoint || catCfg.endpoint,
+        model: providerOverride?.model || catCfg.model || magpiePreset?.defaultModel || '',
+        apiKey: String(cfg.compute?.tracks?.magpie?.apiKey || catCfg.apiKey || '').trim(),
+      }
+      computeTrack = 'local-magpie'
+    } else if (guard.usedPaidFallback) {
+      paidFallbackUsed = true
+      computeTrack = 'paid-fallback'
+      if (isMagpieProvider) {
+        const heyangPreset = CLOUD_MEDIA_PRESETS[category].find((p) => p.id === `heyang-compute-${category}`)
+        const fallbackSrc = paidFallbackProvider && typeof paidFallbackProvider === 'object' ? paidFallbackProvider : null
+        catCfg = {
+          ...catCfg,
+          ...(heyangPreset
+            ? {
+                providerId: heyangPreset.id,
+                protocol: heyangPreset.protocol,
+                baseUrl: cfg.compute?.tracks?.heyang?.baseUrl || heyangPreset.baseUrl,
+                endpoint: heyangPreset.endpoint,
+                model: catCfg.model || heyangPreset.defaultModel,
+              }
+            : {}),
+          apiKey: String(fallbackSrc?.apiKey || cfg.compute?.tracks?.heyang?.apiKey || catCfg.apiKey || '').trim(),
+          ...(fallbackSrc || {}),
+        }
+      } else if (isHeyangProvider && !String(catCfg.apiKey || '').trim() && cfg.compute?.tracks?.heyang?.apiKey) {
+        catCfg.apiKey = cfg.compute.tracks.heyang.apiKey
+      }
+    }
+  } else if (isHeyangProvider && !String(catCfg.apiKey || '').trim() && cfg.compute?.tracks?.heyang?.apiKey) {
+    catCfg.apiKey = cfg.compute.tracks.heyang.apiKey
+  }
 
   const protocol = String(catCfg.protocol || 'custom')
   const apiKey = String(catCfg.apiKey || '').trim()
-  if (protocol !== 'custom' && !apiKey) {
+  const isFreeMagpieCall = computeTrack === 'local-magpie' || String(catCfg.providerId || '').startsWith('local-magpie')
+  if (protocol !== 'custom' && !isFreeMagpieCall && !apiKey) {
     throw new Error(`尚未配置云端 ${category} 模型的 API Key，请先在「☁️ 云端生图/视频/音乐 (BYOK)」中填写并保存。`)
   }
   const adapter = PROTOCOL_ADAPTERS[protocol]
   if (!adapter) throw new Error(`不支持的云端协议类型: ${protocol}`)
 
-  const fetchFn = fetchImpl || globalThis.fetch
-
-  // Character consistency: "@角色名" / "@别名" → reference images (capable providers) or text description
+  // 3. Multi-reference images: explicit `refImagePaths` + `referenceImages` + story-asset-bank + character-bank
   let character = { mentioned: [], prompt: cleanPrompt, descriptionBlock: '', references: [], referenceSignatures: [] }
   if (useCharacterRefs !== false && (category === 'image' || category === 'video') && cleanPrompt) {
     try {
       character = buildCharacterPromptContext({ projectDir, prompt: cleanPrompt, characterIds, globalLibraryPath: characterLibraryPath })
     } catch {}
   }
+  let storyAssetsResolved = { matchedAssets: [], referenceImages: [], missingIdentityRefs: [], contextSummary: '' }
+  if (useStoryAssetRefs !== false && projectDir && (category === 'image' || category === 'video')) {
+    try {
+      const bankPath = getStoryAssetBankPath(projectDir)
+      if (existsSync(bankPath)) {
+        const lookupText = [cleanPrompt, ...(Array.isArray(assetRefCodes) ? assetRefCodes : [])].filter(Boolean).join(' ')
+        if (lookupText.includes('@')) {
+          storyAssetsResolved = resolveStoryPromptAssets(projectDir, lookupText)
+        }
+      }
+    } catch {}
+  }
+
   const refCap = resolveReferenceImageCapability(catCfg, protocol, category, String(catCfg.model || ''))
   let refs = null
   let finalPrompt = character.prompt || cleanPrompt
   let characterInjection = 'none'
+
+  // Video first/last frame + V2V reference video payloads
+  let firstFrame = null
+  let lastFrame = null
+  let referenceVideo = null
+  if (category === 'video') {
+    const firstInput = String(firstFramePath || firstFrameUrl || imageUrl || '').trim()
+    const lastInput = String(lastFramePath || lastFrameUrl || '').trim()
+    const refVidInput = String(referenceVideoPath || referenceVideoUrl || '').trim()
+    if (firstInput) firstFrame = loadMediaInputPayload(firstInput, { projectDir, kind: 'image', maxBytes: 12 * 1024 * 1024 })
+    if (lastInput) lastFrame = loadMediaInputPayload(lastInput, { projectDir, kind: 'image', maxBytes: 12 * 1024 * 1024 })
+    if (refVidInput) referenceVideo = loadMediaInputPayload(refVidInput, { projectDir, kind: 'video', maxBytes: 80 * 1024 * 1024 })
+  }
+
+  // Audio reference: direct Audio-to-Audio OR FFmpeg extraction from reference video (withWorkbenchTmpEnv isolated!)
+  let referenceAudio = null
+  let audioReferenceInfo = {
+    source: 'none',
+    extractedAudioPath: '',
+    styleMeta: null,
+    tmpDirUsed: '',
+    weddingLyricsApplied: Boolean(weddingLyricsInfo.applied),
+  }
+  let effectiveTags = String(tags || '').trim()
+  if (category === 'audio') {
+    const directAudio = String(referenceAudioPath || referenceAudioUrl || '').trim()
+    const audioRefVideo = String(referenceVideoPath || '').trim()
+    if (directAudio) {
+      referenceAudio = loadMediaInputPayload(directAudio, { projectDir, kind: 'audio', maxBytes: 30 * 1024 * 1024 })
+      audioReferenceInfo.source = 'audio'
+    } else if (audioRefVideo) {
+      const extracted = await extractReferenceAudioFromVideo(audioRefVideo, {
+        projectDir,
+        signal,
+        ...(typeof runCommandFn === 'function' ? { runCommandFn } : {}),
+      })
+      audioReferenceInfo.styleMeta = extracted.styleMeta || null
+      audioReferenceInfo.tmpDirUsed = extracted.tmpDirUsed || ''
+      if (extracted.styleMeta?.suggestedTags) {
+        effectiveTags = effectiveTags ? `${effectiveTags}, ${extracted.styleMeta.suggestedTags}` : extracted.styleMeta.suggestedTags
+      }
+      if (extracted.extractedAudioPath && existsSync(extracted.extractedAudioPath)) {
+        referenceAudio = loadMediaInputPayload(extracted.extractedAudioPath, { projectDir, kind: 'audio', maxBytes: 30 * 1024 * 1024 })
+        audioReferenceInfo.source = 'video-extracted'
+        audioReferenceInfo.extractedAudioPath = extracted.extractedAudioPath
+      } else {
+        audioReferenceInfo.source = 'video-style-meta'
+      }
+    }
+  }
+
+  const effectiveFirstFrameUrl = firstFrame?.urlOrDataUri || String(imageUrl || '').trim()
   if (character.mentioned.length > 0) {
-    if (refCap.supported && !(protocol === 'volcengine-seedance' && imageUrl)) {
+    if (refCap.supported && !(protocol === 'volcengine-seedance' && effectiveFirstFrameUrl)) {
       const images = loadReferenceImagePayloads(character.references, { maxImages: refCap.maxImages })
       if (images.length > 0) {
         refs = { mode: refCap.mode, images }
@@ -1445,37 +2486,81 @@ export async function generateCloudMediaAsset(options = {}) {
       characterInjection = 'text-description'
     }
   }
-  // Explicit reference images (e.g. a film frame for an image-to-image publish-pack cover) — only sent to providers
-  // that accept reference images; they go first, character references fill the remaining slots
-  const explicitRefPaths = (Array.isArray(referenceImages) ? referenceImages : [])
-    .filter((p) => typeof p === 'string' && p.trim())
-    .map((p) => resolve(p))
-    .filter((p) => existsSync(p))
-    .slice(0, 4)
-  const referenceInfo = { requested: explicitRefPaths.length, used: 0, supported: Boolean(refCap.supported), mode: refCap.mode, reason: refCap.reason }
+
+  // Merge explicit `refImagePaths`, legacy `referenceImages`, and story-asset-bank resolved images
+  const rawExplicitRefs = [
+    ...(Array.isArray(refImagePaths) ? refImagePaths : []),
+    ...(Array.isArray(referenceImages) ? referenceImages : []),
+    ...(Array.isArray(storyAssetsResolved.referenceImages) ? storyAssetsResolved.referenceImages : []),
+  ]
+  const seenRefPaths = new Set()
+  const explicitRefPaths = []
+  const maxRefCap = Math.max(6, Number(refCap.maxImages) || 6)
+  for (const raw of rawExplicitRefs) {
+    if (typeof raw !== 'string' || !raw.trim()) continue
+    const resolvedPath = resolveLocalPathMaybe(raw, projectDir)
+    if (!resolvedPath || seenRefPaths.has(resolvedPath)) continue
+    if (!/^(?:https?:\/\/|data:)/i.test(resolvedPath) && !existsSync(resolvedPath)) continue
+    seenRefPaths.add(resolvedPath)
+    explicitRefPaths.push(resolvedPath)
+    if (explicitRefPaths.length >= maxRefCap) break
+  }
+
+  const referenceInfo = {
+    requested: explicitRefPaths.length,
+    used: 0,
+    supported: Boolean(refCap.supported),
+    mode: refCap.mode,
+    reason: refCap.reason,
+    storyAssetsMatched: storyAssetsResolved.matchedAssets.map((a) => a.code),
+  }
   let explicitSignatures = []
-  if (explicitRefPaths.length > 0 && refCap.supported && !(protocol === 'volcengine-seedance' && imageUrl)) {
-    const payloads = loadReferenceImagePayloads(
-      explicitRefPaths.map((p) => ({ path: p, type: 'reference', signature: `file:${createHash('sha256').update(readFileSync(p)).digest('hex').slice(0, 24)}` })),
-      { maxImages: refCap.maxImages },
-    )
+  if (explicitRefPaths.length > 0 && refCap.supported && !(protocol === 'volcengine-seedance' && effectiveFirstFrameUrl)) {
+    const fileInputs = []
+    const urlInputs = []
+    for (const p of explicitRefPaths) {
+      if (/^(?:https?:\/\/|data:)/i.test(p)) {
+        const loaded = loadMediaInputPayload(p, { projectDir, kind: 'image' })
+        if (loaded) urlInputs.push({ path: p, type: 'reference', signature: loaded.signature, mime: loaded.mime || 'image/png', base64: loaded.base64, dataUri: loaded.urlOrDataUri })
+      } else {
+        fileInputs.push({
+          path: p,
+          type: 'reference',
+          signature: `file:${createHash('sha256').update(readFileSync(p)).digest('hex').slice(0, 24)}`,
+        })
+      }
+    }
+    const filePayloads = loadReferenceImagePayloads(fileInputs, { maxImages: refCap.maxImages })
+    const payloads = [...urlInputs, ...filePayloads].slice(0, Math.max(1, refCap.maxImages))
     if (payloads.length > 0) {
       const charImages = refs?.images || []
-      refs = { mode: refCap.mode, images: [...payloads, ...charImages].slice(0, Math.max(1, refCap.maxImages)) }
+      const existingPaths = new Set(payloads.map((r) => r.path))
+      const mergedImages = [...payloads, ...charImages.filter((c) => !existingPaths.has(c.path))].slice(0, Math.max(1, refCap.maxImages))
+      refs = { mode: refCap.mode, images: mergedImages }
       explicitSignatures = payloads.map((r) => r.signature)
       referenceInfo.used = payloads.length
     }
+  } else if (storyAssetsResolved.matchedAssets.length > 0 && !refCap.supported && storyAssetsResolved.contextSummary) {
+    finalPrompt = `${finalPrompt}\n${storyAssetsResolved.contextSummary}`.trim()
   }
 
   const vars = {
     prompt: finalPrompt,
-    lyrics: String(lyrics || '').trim() || `[Instrumental]\n${finalPrompt}`,
-    tags: String(tags || '').trim() || finalPrompt.slice(0, 60),
+    lyrics: effectiveLyrics || `[Instrumental]\n${finalPrompt}`,
+    tags: effectiveTags || finalPrompt.slice(0, 60),
     title: String(title || '').trim() || finalPrompt.slice(0, 28),
     model: String(catCfg.model || '').trim(),
     duration: Number(durationSec) || 5,
     aspectRatio: String(aspectRatio || '16:9'),
-    imageUrl: String(imageUrl || '').trim(),
+    imageUrl: effectiveFirstFrameUrl,
+    firstFrame: firstFrame?.urlOrDataUri || '',
+    firstFrameImage: firstFrame?.urlOrDataUri || '',
+    lastFrame: lastFrame?.urlOrDataUri || '',
+    lastFrameImage: lastFrame?.urlOrDataUri || '',
+    referenceVideo: referenceVideo?.urlOrDataUri || '',
+    referenceAudio: referenceAudio?.urlOrDataUri || '',
+    coupleNames: weddingLyricsInfo.coupleDisplay || '',
+    landmark: weddingLyricsInfo.landmark || '',
     instrumental: Boolean(instrumental),
     apiKey,
     characterDescription: character.descriptionBlock || '',
@@ -1488,10 +2573,17 @@ export async function generateCloudMediaAsset(options = {}) {
     category,
     apiKey,
     vars,
-    lyrics,
+    lyrics: effectiveLyrics,
+    effectiveLyrics,
     aspectRatio,
     durationSec,
-    imageUrl,
+    imageUrl: effectiveFirstFrameUrl,
+    firstFrame,
+    lastFrame,
+    referenceVideo,
+    referenceAudio,
+    audioReferenceInfo,
+    weddingLyricsInfo,
     instrumental,
     fetchFn,
     signal,
@@ -1502,6 +2594,7 @@ export async function generateCloudMediaAsset(options = {}) {
   }
 
   const targetRoot = resolveLedgerRoot(projectDir)
+  const resolvedProjectId = String(projectId || (projectDir ? basename(resolve(projectDir)) : '')).trim()
   const useLedger = ledger !== false
   const { paramsHash } = computeCloudParamsHash({
     providerId: catCfg.providerId,
@@ -1511,14 +2604,20 @@ export async function generateCloudMediaAsset(options = {}) {
     baseUrl: catCfg.baseUrl,
     endpoint: catCfg.endpoint,
     prompt: finalPrompt,
-    lyrics,
-    tags,
+    lyrics: effectiveLyrics,
+    tags: effectiveTags,
     title,
     durationSec,
     aspectRatio,
-    imageUrl,
+    imageUrl: effectiveFirstFrameUrl,
+    firstFrameSignature: firstFrame?.signature || '',
+    lastFrameSignature: lastFrame?.signature || '',
+    referenceVideoSignature: referenceVideo?.signature || '',
+    referenceAudioSignature: referenceAudio?.signature || '',
+    coupleNames: weddingLyricsInfo.coupleDisplay || '',
+    landmark: weddingLyricsInfo.landmark || '',
     instrumental,
-    // unchanged for character-only references; explicit reference images (cover frames) are part of the params too
+    // unchanged for character-only references; explicit reference images (cover frames / asset bank) are part of the params too
     referenceSignatures: refs ? [...explicitSignatures, ...(characterInjection === 'reference-images' ? character.referenceSignatures : [])] : [],
     custom: protocol === 'custom' ? catCfg.custom : null,
     extraParams: catCfg.extraParams,
@@ -1530,7 +2629,33 @@ export async function generateCloudMediaAsset(options = {}) {
     referenceMode: refCap.mode,
     referenceSupport: refCap.reason,
   }
-  const deliverArgs = { targetRoot, projectDir, category, catCfg, protocol, vars, cleanPrompt, lyrics, instrumental, sceneId, stageOnly, autoBindToScript, signal, onProgress, fileOut, referenceInfo }
+  const videoInputInfo =
+    category === 'video'
+      ? {
+          hasFirstFrame: Boolean(firstFrame),
+          hasLastFrame: Boolean(lastFrame),
+          hasReferenceVideo: Boolean(referenceVideo),
+          capabilities: videoCap,
+        }
+      : null
+  const deliverArgs = {
+    targetRoot,
+    projectDir,
+    category,
+    catCfg,
+    protocol,
+    vars,
+    cleanPrompt,
+    lyrics: effectiveLyrics,
+    instrumental,
+    sceneId,
+    stageOnly,
+    autoBindToScript,
+    signal,
+    onProgress,
+    fileOut,
+    referenceInfo,
+  }
 
   const activeKey = `${targetRoot}::${paramsHash}::${fileOut ? `file:${fileOut.subdir}` : stageOnly ? 'stage' : 'project'}`
   if (useLedger && ACTIVE_CLOUD_JOBS.has(activeKey)) {
@@ -1560,18 +2685,23 @@ export async function generateCloudMediaAsset(options = {}) {
       // params in the meantime, the slot is given back and the decision is re-made (resume / reuse / blocked).
       for (let attempt = 0; attempt < 4 && decision.action === 'new'; attempt++) {
         const budgetRef = { paramsHash, provider: catCfg.providerId || protocol, category }
-        if (budget && typeof budget.consume === 'function') budget.consume(budgetRef)
+        if (!isFreeMagpieCall && budget && typeof budget.consume === 'function') budget.consume(budgetRef)
         if (!useLedger) break
         try {
           job = createLedgerJob(
             targetRoot,
             {
+              projectId: resolvedProjectId,
               paramsHash,
               provider: catCfg.providerId || protocol,
               protocol,
               category,
               kind: inferPaidJobKind(category, protocol),
               model: vars.model,
+              durationSec: Number(durationSec) || 0,
+              track: computeTrack,
+              paid: !isFreeMagpieCall,
+              ...(costCny !== undefined && Number.isFinite(Number(costCny)) ? { costCny: Number(costCny) } : {}),
               stageOnly: Boolean(stageOnly),
               sceneId: sceneId || '',
               runId: runId || '',
@@ -1583,11 +2713,11 @@ export async function generateCloudMediaAsset(options = {}) {
             { expectLatestId: prev?.id || '', supersedeId: prev?.status === LEDGER_STATUS.SUBMITTING ? prev.id : '' },
           )
         } catch (err) {
-          if (typeof budget?.release === 'function') budget.release(budgetRef)
+          if (!isFreeMagpieCall && typeof budget?.release === 'function') budget.release(budgetRef)
           throw err
         }
         if (job) break
-        if (typeof budget?.release === 'function') budget.release(budgetRef)
+        if (!isFreeMagpieCall && typeof budget?.release === 'function') budget.release(budgetRef)
         prev = findLatestLedgerJob(targetRoot, paramsHash)
         decision = decide(prev)
       }
@@ -1599,10 +2729,11 @@ export async function generateCloudMediaAsset(options = {}) {
     }
     const ledgerInfo = (j) => ({
       jobId: j?.id || '',
+      projectId: j?.projectId || resolvedProjectId,
       paramsHash,
       action: decision.action,
       reason: decision.reason,
-      paidSubmission: decision.action === 'new',
+      paidSubmission: decision.action === 'new' && !isFreeMagpieCall,
     })
 
     if (decision.action === 'blocked') {
@@ -1617,6 +2748,15 @@ export async function generateCloudMediaAsset(options = {}) {
       throw err
     }
 
+    const extraMeta = {
+      computeTrack,
+      paidFallbackUsed,
+      ...(magpieProbeResult ? { magpieProbe: magpieProbeResult } : {}),
+      referenceImages: referenceInfo,
+      ...(videoInputInfo ? { videoInputInfo } : {}),
+      ...(category === 'audio' ? { audioReferenceInfo, weddingLyricsInfo } : {}),
+    }
+
     if (decision.action === 'reuse') {
       onProgress?.({ stage: 'cloud-reuse', progress: 60, message: `检测到相同参数的云端任务已完成（${prev.id}），直接复用已付费的结果文件，未重复扣费。` })
       const reused = await deliverReusedCloudResult({ ...deliverArgs, job: prev })
@@ -1626,10 +2766,11 @@ export async function generateCloudMediaAsset(options = {}) {
         lastReusedAt: new Date().toISOString(),
         reuseCount: (Number(prev.reuseCount) || 0) + 1,
       })
-      return { ...reused.result, reused: true, ledger: ledgerInfo(prev), character: characterInfo }
+      return { ...reused.result, ...extraMeta, reused: true, ledger: ledgerInfo(prev), character: characterInfo }
     }
 
     let result = null
+    const cleanResumeTaskId = String(resumeTaskId || '').trim()
     if (decision.action === 'resume') {
       job = updateLedgerJob(targetRoot, prev.id, { attempts: (Number(prev.attempts) || 1) + 1, resumedAt: new Date().toISOString(), pid: process.pid }) || prev
       onProgress?.({ stage: 'cloud-resume', progress: 26, message: `检测到相同参数的云端任务（${job.taskId || job.id}）已提交过，正在继续轮询原任务，不会重复提交或扣费...` })
@@ -1643,6 +2784,24 @@ export async function generateCloudMediaAsset(options = {}) {
         }
       } else {
         throw new Error(`账本任务 ${job.id} 缺少可恢复的任务 ID`)
+      }
+    } else if (cleanResumeTaskId && typeof adapter.poll === 'function') {
+      if (job) {
+        job =
+          updateLedgerJob(targetRoot, job.id, {
+            status: LEDGER_STATUS.SUBMITTED,
+            taskId: cleanResumeTaskId,
+            resume: { endpoint: catCfg.endpoint || '' },
+            resumedExternalTask: true,
+            submittedAt: new Date().toISOString(),
+          }) || job
+      }
+      const pollJob = { ...(job || {}), taskId: cleanResumeTaskId, resume: { endpoint: catCfg.endpoint || '' } }
+      onProgress?.({ stage: 'cloud-resume', progress: 26, message: `正在复用既有云端任务（${cleanResumeTaskId}）直接轮询结果，不重复提交扣费...` })
+      try {
+        result = await adapter.poll(ctx, pollJob)
+      } catch (err) {
+        throw recordLedgerFailure(targetRoot, job, err, 'poll', catCfg, category)
       }
     } else {
       // New paid submission: budget consumed + ledger entry (`submitting`) persisted above, BEFORE sending
@@ -1682,6 +2841,18 @@ export async function generateCloudMediaAsset(options = {}) {
     const baseName = `${fileOut ? fileOut.prefix : 'cloud'}-${catCfg.providerId || category}-${Date.now()}`
     const defaultExt = category === 'video' ? '.mp4' : category === 'audio' ? '.mp3' : '.png'
     onProgress?.({ stage: 'cloud-save', progress: 92, message: stageOnly ? '正在保存至预览暂存区（确认满意后才会入库）...' : '正在下载并保存云端生成素材到本地工程...' })
+    let authOrigin = ''
+    let authHeaders = null
+    if (apiKey && catCfg.baseUrl) {
+      try {
+        authOrigin = new URL(catCfg.baseUrl).origin
+        if (protocol === 'bfl-flux') authHeaders = { 'x-key': apiKey }
+        else if (protocol === 'fal-image') authHeaders = { Authorization: `Key ${apiKey}` }
+        else if (protocol === 'kling-image' || protocol === 'kling-video') authHeaders = { Authorization: buildKlingAuthHeader(apiKey) }
+        else if (protocol === 'elevenlabs-sfx') authHeaders = { 'xi-api-key': apiKey }
+        else if (protocol !== 'custom') authHeaders = { Authorization: `Bearer ${apiKey}` }
+      } catch {}
+    }
     let savedAbs = ''
     try {
       savedAbs = await materializeOutputAsset({
@@ -1692,6 +2863,8 @@ export async function generateCloudMediaAsset(options = {}) {
         baseName,
         defaultExt,
         signal,
+        authHeaders,
+        authOrigin,
       })
     } catch (err) {
       // URL results stay `result_ready` (a retry re-downloads without paying again)
@@ -1713,7 +2886,7 @@ export async function generateCloudMediaAsset(options = {}) {
         ...(delivered.asset?.id ? { assetId: delivered.asset.id } : {}),
       })
     }
-    return { ...delivered, reused: false, ledger: ledgerInfo(job), character: characterInfo }
+    return { ...delivered, ...extraMeta, reused: false, ledger: ledgerInfo(job), character: characterInfo }
   })()
 
   if (useLedger) ACTIVE_CLOUD_JOBS.set(activeKey, work)

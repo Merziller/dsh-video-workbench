@@ -3055,12 +3055,13 @@ function openFilterMenu() { const t = $('#fSel'); if (!t) return; const fl = FIL
 function openSkins() { const cur = M ? M.skin : SKIN_ID;
   const m = openMenu('skins', $('#skinBtn'), `<div class="mh"><span>作战大屏皮肤 · SKINS</span><b>A · B · C</b></div>${SKINS.map(s => `<button class="ms${s.id === cur ? ' on' : ''}" role="menuitemradio" aria-checked="${s.id === cur}" data-skin="${s.id}"><i class="sw" style="background:${s.bg};box-shadow:inset 0 0 0 3px ${s.sw}"></i><b>${s.short} · ${s.name}</b><span>${s.en}${s.id === SKIN_ID ? ' · 默认' : ''}</span>${s.id === cur ? icon('check') : ''}</button>`).join('')}`, 300);
   if (!m) return; m.onclick = e => { const b = e.target.closest('[data-skin]'); if (!b) return; closeMenu(); if (b.dataset.skin === cur) return; flushDir(); act('setSkin', {skin:b.dataset.skin}); }; }
-// LAB TOOLS — the prototype's tile wall, every tile a native kit panel
-const TOOLS = [['reference', '参考复刻', 'REFERENCE REMAKE', 'ref'], ['teleprompter', '提词器录制', 'TELEPROMPTER', 'tele'], ['avatar', '数字人', 'AVATAR · LIP-SYNC', 'avatar'],
+// LAB TOOLS — the prototype's tile wall, every tile a native kit panel (plus any extra kit panels registered via PK.panel)
+const TOOLS = [['storyStudio', '制片导演舱', 'STORY STUDIO', 'clap'], ['reference', '参考复刻', 'REFERENCE REMAKE', 'ref'], ['teleprompter', '提词器录制', 'TELEPROMPTER', 'tele'], ['avatar', '数字人', 'AVATAR · LIP-SYNC', 'avatar'],
   ['voices', '配音中心', 'VOICE LIBRARY', 'voice'], ['cloud', '云端媒体', 'CLOUD MEDIA', 'cloud'], ['hardware', '算力体检', 'HARDWARE', 'chip'],
   ['brand', '品牌套件', 'BRAND KIT', 'brand'], ['export', '发布包导出', 'PUBLISH PACK', 'pack'], ['history', '版本历史', 'HISTORY · SAFETY', 'history'],
   ['keys', '模型与密钥', 'LLM · TTS · CLOUD', 'key'], ['projects', '视频工程', 'PROJECTS', 'folder'], ['help', '使用帮助', 'HELP · KEYS', 'help']];
 function toolMeta(k) { if (!M) return ''; const s = M.status;
+  if (k === 'storyStudio') return '<i class="tm ok">8步</i>';
   if (k === 'keys') return s.llm.configured ? '<i class="tm ok">已连接</i>' : '<i class="tm warn">未配置</i>';
   if (k === 'voices') return M.counts.voices ? `<i class="tm">${M.counts.voices}</i>` : '';
   if (k === 'avatar') return s.lipsync.ready ? '<i class="tm ok">口型就绪</i>' : '';
@@ -3070,7 +3071,10 @@ function toolMeta(k) { if (!M) return ''; const s = M.status;
   if (k === 'projects') return M.projects.length ? `<i class="tm">${M.projects.length}</i>` : '';
   return ''; }
 function openTools() { const low = !!(M && M.lowSpec), pk = KIT(), has = id => !pk || !pk.panels || pk.panels.has(id);
-  const m = openMenu('tools', $('#toolsBtn'), `<div class="mh"><span>实验工具 · LAB TOOLS</span><b>T</b></div><div class="tiles">${TOOLS.map((t, i) => `<button class="tile${has(t[0]) ? '' : ' soon'}" role="menuitem" data-panel="${t[0]}" title="${has(t[0]) ? t[1] : t[1] + ' · 面板接入中'}"><span class="th">${icon(t[3])}<i class="no">${p2(i + 1)}</i>${toolMeta(t[0])}</span><b>${t[1]}</b><span class="en">${t[2]}</span></button>`).join('')}</div>
+  const listed = new Set(TOOLS.map(t => t[0]).concat(['studio', 'tasks', 'plaza', 'newProject']));
+  const extra = pk && pk.catalog ? pk.catalog().filter(d => !listed.has(d.id)).map(d => [d.id, d.title, String(d.en || d.id).split('·')[0].trim().toUpperCase(), KIT_ICON[d.icon] || 'layers']) : [];
+  const allTools = TOOLS.concat(extra);
+  const m = openMenu('tools', $('#toolsBtn'), `<div class="mh"><span>实验工具 · LAB TOOLS</span><b>T</b></div><div class="tiles">${allTools.map((t, i) => `<button class="tile${has(t[0]) ? '' : ' soon'}" role="menuitem" data-panel="${t[0]}" title="${has(t[0]) ? t[1] : t[1] + ' · 面板接入中'}"><span class="th">${icon(t[3])}<i class="no">${p2(i + 1)}</i>${toolMeta(t[0])}</span><b>${t[1]}</b><span class="en">${t[2]}</span></button>`).join('')}</div>
     <div class="m-sw"><button class="msw" role="menuitemcheckbox" aria-checked="${low}" id="mLow"><span class="toggle${low ? ' on' : ''}" aria-hidden="true"></span><b>低配保护</b><span>≤ 30 FPS · 关闭景深与粒子</span></button>
       <button class="msw" role="menuitemcheckbox" aria-checked="${S.dark}" id="mDark"><span class="toggle${S.dark ? ' on' : ''}" aria-hidden="true"></span><b>熄灯模式</b><span>暗场 · 光束加色发光</span></button></div>`, 480);
   if (!m) return; m.onclick = e => { const t = e.target.closest('.tile'); if (t) { openPanel(t.dataset.panel); return; }

@@ -14,6 +14,13 @@ const outDir = join(here, '..')
 const checkOnly = process.argv.includes('--check')
 
 const files = readdirSync(srcDir).sort()
+const requiredModules = ['30-router.js', '66-story-studio.js', '66-story-studio.css', '70-settings.js', 'kit.css']
+for (const reqFile of requiredModules) {
+  if (!files.includes(reqFile)) {
+    console.error(`[kit] required module missing from kit/src: ${reqFile}`)
+    process.exit(1)
+  }
+}
 const jsParts = []
 const cssParts = []
 const failed = []

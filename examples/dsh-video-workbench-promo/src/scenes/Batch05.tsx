@@ -1,239 +1,75 @@
-import React from 'react';
-import {AbsoluteFill, useCurrentFrame, useVideoConfig} from 'remotion';
-import {AppWindow, FocusShot, FONT_SANS, FONT_MONO} from '../lib/shotcraft';
+import * as React from 'react';
+import { AbsoluteFill, Img, staticFile, useCurrentFrame } from 'remotion';
+import { FONT_MONO, FONT_SANS, FONT_SERIF } from '../lib/shotcraft';
 
-const C = {bg: '#050608', panel: '#10141E', white: '#F1F5F9', muted: '#94A3B8', blue: '#2F7BFF', ice: '#7DB2FF', gold: '#F5B92E'};
-const clamp = (v: number): number => Math.max(0, Math.min(1, v));
-const ease = (v: number): number => {const t = clamp(v); return 1 - Math.pow(1 - t, 3);};
-const phase = (p: number, a: number, b: number): number => ease((p - a) / (b - a));
+const G = '#efbd70', P = '#ffebbf', R = '#ee7057', INK = '#170f14';
+const PI = Math.PI;
+const clamp = (x: number): number => Math.max(0, Math.min(1, x));
+const ease = (x: number): number => { const t = clamp(x); return t*t*(3-2*t); };
+const progress = (f: number, scene: any): number => clamp(f / Math.max(1, Number(scene.durationInFrames ?? 61)-1));
+const ids = (n: number): number[] => Array.from({length:n}, (_: unknown, i: number): number => i);
+const trace = (n: number, x: (u: number)=>number, y: (u: number)=>number): string => ids(n+1).map((i: number): string => `${i?'L':'M'}${x(i/n).toFixed(2)},${y(i/n).toFixed(2)}`).join(' ');
+const page: React.CSSProperties = {background:'#100e13', overflow:'hidden'};
+const layer: React.CSSProperties = {position:'absolute', inset:0, width:'100%', height:'100%'};
+const studio = 'assets/edited/image-ui-05-studio-timeline-9f84-edited.png';
+const monitor = 'assets/edited/image-ui-07-task-monitor-a10a-edited.png';
 
-function useMotion(scene: any): {frame: number; fps: number; p: number; pulse: number} {
-  const frame = useCurrentFrame();
-  const {fps} = useVideoConfig();
-  const duration = Math.max(2, Number(scene.durationInFrames) || 107);
-  const p = clamp(frame / (duration - 1));
-  const beatPosition = ((frame / fps + Number(scene.startSec || 0)) * 118 / 60) % 1;
-  return {frame, fps, p, pulse: Math.exp(-beatPosition * 11)};
+type SkyProps = {idx:number; f:number; sunX:number; sunY:number; r:number; dusk?:boolean};
+function Sky({idx,f,sunX,sunY,r,dusk=false}:SkyProps):React.ReactElement {
+  return <g><defs><linearGradient id={`sky${idx}`} x2='0' y2='1' gradientUnits='objectBoundingBox'><stop stopColor={dusk?'#332a39':'#4a2028'}/><stop offset='.34' stopColor={dusk?'#aa6251':'#c66540'}/><stop offset='.66' stopColor='#56323a'/><stop offset='.83' stopColor='#19151b'/><stop offset='1' stopColor='#100e13'/></linearGradient><linearGradient id={`sun${idx}`} x2='0' y2='1'><stop stopColor='#ffe2a1'/><stop offset='1' stopColor='#d88855'/></linearGradient></defs><rect width='1080' height='1920' fill={`url(#sky${idx})`}/><circle cx={sunX} cy={sunY} r={r+14} stroke={G} opacity='.3' fill='none'/><circle cx={sunX} cy={sunY} r={r} fill={`url(#sun${idx})`}/>{ids(5).map((i:number):React.ReactElement=><path key={i} transform={`translate(${(i%2?-1:1)*f*.36} ${i*62})`} d={`M${-160+i*135} 232 l230 -8 122 6 -61 6 -306 2Z`} fill='#ffe7a8' opacity='.24'/>)}<path transform={`translate(${-f*.18} 0)`} d='M-90 812 L75 743 163 759 355 626 404 642 458 619 582 715 779 570 830 604 868 601 1150 780V930H-90Z' fill='#564048'/><path transform={`translate(${-f*.37} 0)`} d='M-50 900L118 824 170 842 303 767 507 866 650 762 689 779 867 702 1160 825V958H-50Z' fill='#372c35'/>{ids(28).map((i:number):React.ReactElement=><circle key={i} cx={((i*137+f*(.35+i%3*.2))%1130)-25} cy={120+(i*79)%1140+4*Math.sin(f*.045+i)} r={1+i%3*.45} fill={P} opacity={.18+.12*Math.sin(i+f*.04)}/>)}</g>;
 }
 
-const fixedCams: Array<{t: number; fx: number; fy: number; z: number}> = [
-  {t: 0, fx: 0.5, fy: 0.5, z: 1},
-  {t: 1, fx: 0.5, fy: 0.5, z: 1},
-];
+// Profile cut like a jointed shadow puppet; origin at the nape, facing right.
+function Profile({tilt=0}:{tilt?:number}):React.ReactElement {return <g transform={`rotate(${tilt})`}><path d='M-29 15 Q-45 -1 -41 -36 Q-44 -67 -14 -73 Q18 -79 30 -48 L31 -31 43 -17 33 -13 33 -1 23 8 9 9 10 32 -25 33Z' fill={INK}/><path d='M-47 -47 Q-43 -84 -12 -85 L-18 -98 Q-13 -111 2 -105 L13 -90 30 -83 32 -60Z' fill={INK}/><path d='M-46 -55 Q-19 -63 30 -58 M20 -39 l11 2' stroke={G} strokeWidth='3' fill='none'/><path d='M-39 -54 Q-42 -11 -65 13 L-49 -1 -50 17 Q-30 1 -29 -40Z' fill={INK}/></g>;}
+function InkText({x,y,size,children,color=P,mono=false}:{x:number;y:number;size:number;children:React.ReactNode;color?:string;mono?:boolean}):React.ReactElement {return <text x={x} y={y} fontFamily={mono?FONT_MONO:FONT_SERIF} fontSize={size} fill={color} fontWeight={mono?500:700}>{children}</text>;}
 
-function WorkbenchShot({scene, top, height, p, pulse}: {scene: any; top: number; height: number; p: number; pulse: number}): React.ReactElement | null {
-  const src: string | undefined = scene.publicAssetFiles?.[0] || scene.assetPaths?.[0] || scene.media?.[0]?.path;
-  if (typeof src !== 'string' || src.trim().length === 0) return null;
-  return <div style={{position: 'absolute', left: 56, top: top - 5 * ease(p), width: 840, height, transform: `scale(${0.996 + 0.004 * ease(p)})`, transformOrigin: '50% 50%', boxShadow: `0 18px 75px rgba(47,123,255,${0.13 + pulse * 0.08})`}}>
-    <AppWindow title={scene.title} kicker="DSH WORKBENCH" style={{width: '100%', height}}>
-      <FocusShot src={src} cams={fixedCams} marks={scene.marks} />
-    </AppWindow>
-  </div>;
+// Both strings share one playhead. The return of the music trails the end of the phrase.
+const voice = (u:number):number => ease((u-.12)/.19)*(1-ease((u-.54)/.16))*(.88+.12*Math.sin(u*27));
+const duck = (u:number):number => ease((u-.13)/.16)*(1-ease((u-.57)/.31));
+const Scene_scene_17:React.FC<CustomSceneProps> = ({scene,idx}:CustomSceneProps) => {
+  const f=useCurrentFrame(), t=progress(f,scene), a=voice(t), b=duck(t), x=(u:number):number=>140+820*u;
+  const v=(u:number):number=>1050-125*voice(u), m=(u:number):number=>1198+88*duck(u);
+  const hand1=665-45*a, hand2=716+32*b;
+  return <AbsoluteFill style={page}><svg style={layer} viewBox='0 0 1080 1920'><Sky idx={idx} f={f} sunX={600} sunY={520} r={284}/><InkText x={65} y={147} size={30} mono>FFmpeg / SIDECHAIN</InkText><InkText x={57} y={279} size={116}>让声</InkText><g transform={`translate(393 ${481+2*Math.sin(f*.09)})`}><Profile tilt={5-4*a}/></g><path d='M354 483 Q310 488 279 566 L206 779 119 861 Q253 905 409 857 L508 866 459 767 425 544 396 497Z' fill={INK}/><path d='M347 518Q377 582 427 627L397 652 320 565 M312 634L260 789' fill='none' stroke='#9a6650' strokeWidth='5'/><path d={`M387 539 Q418 558 478 600 L595 ${hand1-10} l-5 18 Q507 ${hand1+12} 445 646 L404 631Z`} fill='#34232a'/><path d={`M588 ${hand1-9} q19 -15 43 -9 l17 7 -24 4 -13 11 -22 4Z`} fill={INK}/><path d={`M331 546 Q351 632 408 679 L491 ${hand2-11} l-4 26 Q415 ${hand2+16} 363 693 L303 630Z`} fill={INK}/><path d={`M484 ${hand2-11} l27 -8 26 9 -19 5 -15 11 -21 1Z`} fill={INK}/><path d='M92 845L913 729 995 741 941 775 134 898Z' fill='#2b1a20' stroke='#ba8054' strokeWidth='4'/><path d={`M120 837 Q410 793 624 ${hand1-5} L944 731`} stroke={R} strokeWidth='4' fill='none'/><path d={`M122 850 Q347 820 515 ${hand2} L952 739`} stroke={G} strokeWidth='4' fill='none'/><path d='M78 976L78 1340H997' fill='none' stroke='#8d6656' strokeWidth='2'/><InkText x={104} y={966} size={35} color={P}>人声轨</InkText><InkText x={104} y={1162} size={35} color={G}>配乐轨</InkText>{[v,m].map((fn:(u:number)=>number,i:number):React.ReactElement=>{const d=trace(140,x,fn), c=i?G:R;return <g key={i}><path d={`${d} L960 ${i?1310:1071} H140Z`} fill={c} opacity='.13'/><path d={d} fill='none' stroke={c} strokeWidth='5'/><circle cx={x(t)} cy={fn(t)} r='9' fill={P}/></g>;})}<path d={`M${x(t)} 982V1324`} stroke={P} opacity='.65' strokeDasharray='3 7' strokeWidth='2'/></svg></AbsoluteFill>;
+};
+
+type ShotProps={src:string;top:number;anchor:readonly [number,number,number,number];strength:number;label:string};
+function WholeShot({src,top,anchor,strength,label}:ShotProps):React.ReactElement {
+  const w=1032,h=w*1840/2880,[cx,cy,aw,ah]=anchor;
+  return <div style={{position:'absolute',left:24,top,width:w,height:h,boxShadow:'0 12px 36px #0c080da6',outline:'1px solid #b28456'}}><Img alt={label} src={staticFile(src)} style={{display:'block',width:w,height:h,objectFit:'contain'}}/><svg viewBox={`0 0 ${w} ${h}`} style={layer}><rect x={(cx-aw/2)*w-2} y={(cy-ah/2)*h-2} width={aw*w+4} height={ah*h+4} rx='3' fill='none' stroke={G} strokeWidth='2.8' pathLength='1' strokeDasharray='1' strokeDashoffset={1-strength} opacity={strength}/></svg></div>;
 }
-
-const Scene_scene_13: React.FC<CustomSceneProps> = ({scene, idx}: CustomSceneProps) => {
-  const {frame, p, pulse} = useMotion(scene);
-  const key = `voice13-${idx}`;
-  const steps: Array<{x: number; title: string; sub: string; start: number}> = [
-    {x: 78, title: '录制或上传', sub: 'YOUR VOICE', start: 0.04},
-    {x: 360, title: '声音克隆', sub: 'VOICE CLONE', start: 0.29},
-    {x: 642, title: '试听确认', sub: 'LISTEN & CHECK', start: 0.58},
-  ];
-  return <AbsoluteFill style={{backgroundColor: C.bg, fontFamily: FONT_SANS, overflow: 'hidden'}}>
-    <svg width="1080" height="1920" viewBox="0 0 1080 1920" style={{position: 'absolute', inset: 0}}>
-      <defs>
-        <radialGradient id={`${key}-halo`}><stop stopColor={C.blue} stopOpacity="0.3"/><stop offset="1" stopColor={C.bg} stopOpacity="0"/></radialGradient>
-        <linearGradient id={`${key}-rail`} x1="0" x2="1"><stop stopColor={C.blue}/><stop offset="1" stopColor={C.ice}/></linearGradient>
-      </defs>
-      <ellipse cx={470 + 35 * p} cy={690 - 40 * p} rx={650 + pulse * 15} ry="760" fill={`url(#${key}-halo)`}/>
-      {Array.from({length: 13}, (_: unknown, i: number) => <path key={i} d={`M ${-250 + i * 150 + (frame * 0.65) % 150} 190 L ${-850 + i * 150 + (frame * 0.65) % 150} 1620`} stroke={C.ice} strokeOpacity="0.055" strokeWidth="1"/>)}
-      {Array.from({length: 22}, (_: unknown, i: number) => {
-        const x = 60 + ((i * 137 + frame * (0.4 + i % 3 * 0.15)) % 820);
-        const y = 300 + ((i * 173 + frame * 1.5) % 1110);
-        return <circle key={i} cx={x} cy={y} r={i % 4 === 0 ? 2.6 : 1.3} fill={C.ice} opacity={0.15 + 0.22 * Math.sin(i + frame / 17) ** 2}/>;
-      })}
-      <g transform={`translate(0 ${12 * (1 - ease(p / 0.18))})`}>
-        <text x="64" y="246" fill={C.ice} fontSize="20" fontFamily={FONT_MONO} letterSpacing="4">VOICE LAB / 03 STEPS</text>
-        <text x="60" y="317" fill={C.white} fontSize="57" fontWeight="800">个人声音，三步进入制作</text>
-        <text x="64" y="367" fill={C.muted} fontSize="25">从声音样本，到你的个人声音分身</text>
-        <g transform="translate(770 345)">
-          {Array.from({length: 17}, (_: unknown, i: number) => <rect key={i} x={i * 7} y={-8 - Math.abs(Math.sin(frame * 0.15 + i * 0.7)) * 15} width="3" height={8 + Math.abs(Math.sin(frame * 0.15 + i * 0.7)) * 27} rx="1.5" fill={C.ice}/>)}
-        </g>
-      </g>
-      <path d="M 77 1168 H 875" fill="none" stroke="#223047" strokeWidth="2"/>
-      <path d="M 77 1168 H 875" fill="none" stroke={`url(#${key}-rail)`} strokeWidth={2 + pulse} pathLength="1" strokeDasharray="1" strokeDashoffset={1 - phase(p, 0.03, 0.8)}/>
-      {steps.map((s: {x: number; title: string; sub: string; start: number}, i: number) => {
-        const on = phase(p, s.start, s.start + 0.18);
-        return <g key={s.title} transform={`translate(${s.x} ${1194 + (1 - on) * 12})`}>
-          <rect width="242" height="122" rx="17" fill={C.panel} stroke={on > 0.5 ? C.ice : '#293348'} strokeOpacity={0.4 + on * 0.6}/>
-          <rect width={4 + on * 42} height="4" x="18" y="0" rx="2" fill={C.ice} opacity={0.35 + on * 0.65}/>
-          <text x="20" y="33" fill={C.ice} fontFamily={FONT_MONO} fontSize="18">0{i + 1}</text>
-          <text x="20" y="70" fill={C.white} fontSize="29" fontWeight="700">{s.title}</text>
-          <text x="20" y="99" fill={C.muted} fontFamily={FONT_MONO} fontSize="13" letterSpacing="1">{s.sub}</text>
-          <circle cx="214" cy="29" r={7 + on * 2 + pulse * on} fill={on > 0.7 ? C.ice : '#344155'}/>
-          {i < 2 && <path d="M 253 61 H 273 M 266 55 L 273 61 L 266 67" fill="none" stroke={C.ice} strokeWidth="2" opacity={0.2 + on * 0.8}/>}
-        </g>;
-      })}
-      <g opacity={0.35 + phase(p, 0.21, 0.48) * 0.65}>
-        <circle cx="478" cy="1155" r="17" fill={C.bg} stroke={C.ice} strokeWidth="2"/>
-        <circle cx="475" cy="1152" r="6" fill="none" stroke={C.ice} strokeWidth="2"/>
-        <path d="M 480 1157 L 487 1164 M 478 1173 V 1185" stroke={C.ice} strokeWidth="2"/>
-      </g>
-      <g transform="translate(78 1355)">
-        <path d="M 0 0 L 12 -5 L 24 0 V 14 Q 12 27 0 14 Z" fill="none" stroke={C.gold} strokeWidth="2"/>
-        <path d="M 6 9 L 11 14 L 19 5" fill="none" stroke={C.gold} strokeWidth="2"/>
-        <text x="39" y="7" fill={C.gold} fontSize="22" fontWeight="700">仅使用本人或已获授权声音</text>
-        <text x="39" y="37" fill={C.muted} fontSize="20">禁止伪造身份 · 克隆后请先试听确认</text>
-      </g>
-    </svg>
-    <WorkbenchShot scene={scene} top={412} height={720} p={p} pulse={pulse}/>
-  </AbsoluteFill>;
+const Scene_scene_18:React.FC<CustomSceneProps> = ({scene,idx}:CustomSceneProps) => {
+  const f=useCurrentFrame(), t=progress(f,scene), lift=ease((t-.08)/.43), rise=72*lift;
+  return <AbsoluteFill style={page}><svg viewBox='0 0 1080 1920' style={layer}><Sky idx={idx} f={f} sunX={834} sunY={294} r={208} dusk/><InkText x={60} y={162} size={76}>改镜</InkText><InkText x={63} y={226} size={30} mono>ai_refine_scene</InkText><g transform='translate(755 285) scale(.91)'><Profile tilt={8+3*lift}/><path d='M-33 11Q-71 23 -98 85L-152 231H94L60 139 14 30Z' fill={INK}/><path d='M-33 31L-7 80 10 49 M-72 97L-104 178' fill='none' stroke='#895c47' strokeWidth='4'/></g><g transform='translate(304 0)'>{ids(7).map((i:number):React.ReactElement=><g key={i} transform={`translate(${i*38} ${i===4?-rise:0})`}><path d='M0 380L25 376 29 501 3 506Z' fill={i===4?G:'#a6744e'} stroke='#5c3c32' strokeWidth='2'/><path d='M7 397l11 -2 M8 409l11 -2 M8 423l8 -2 M8 434l10 -2' stroke={INK} strokeWidth='3'/></g>)}</g><path d={`M720 320 Q660 349 596 ${387-rise*.65} L501 ${391-rise} l-6 -13 -25 -3 -7 12 8 5 6 -7 8 6 11 14 Q582 ${431-rise} 645 ${409-rise*.5}L735 382Z`} fill={INK}/><path d='M-20 509L1100 499V522H-20Z' fill='#261b21'/></svg><div style={{position:'absolute',top:555,left:25,right:25,display:'flex',flexDirection:'column'}}><div style={{height:52,paddingRight:200,color:P,font:`600 30px ${FONT_SANS}`}}>V1 分镜 · A1 混音</div></div><WholeShot src={scene.publicAssetFiles?.[0]??studio} top={607} anchor={[.831,.377,.115,.039]} strength={ease((t-.22)/.27)} label='分步精修完整工作台，选中仅改当前分镜'/></AbsoluteFill>;
 };
 
-const Scene_scene_14: React.FC<CustomSceneProps> = ({scene, idx}: CustomSceneProps) => {
-  const {frame, p, pulse} = useMotion(scene);
-  const key = `alpha14-${idx}`;
-  const reveal = phase(p, 0.18, 0.74);
-  const split = 102 + reveal * 698;
-  return <AbsoluteFill style={{backgroundColor: C.bg, fontFamily: FONT_SANS, overflow: 'hidden'}}>
-    <svg width="1080" height="1920" viewBox="0 0 1080 1920" style={{position: 'absolute', inset: 0}}>
-      <defs>
-        <linearGradient id={`${key}-light`} x1="0" y1="0" x2="1" y2="1"><stop stopColor={C.blue} stopOpacity="0"/><stop offset="0.5" stopColor={C.blue} stopOpacity="0.22"/><stop offset="1" stopColor={C.ice} stopOpacity="0"/></linearGradient>
-        <linearGradient id={`${key}-person`} x1="0" y1="0" x2="1" y2="1"><stop stopColor="#D9EAFF"/><stop offset="0.45" stopColor={C.ice}/><stop offset="1" stopColor={C.blue}/></linearGradient>
-        <pattern id={`${key}-checker`} width="28" height="28" patternUnits="userSpaceOnUse"><rect width="28" height="28" fill="#101724"/><path d="M 0 0 H 14 V 14 H 0 Z M 14 14 H 28 V 28 H 14 Z" fill="#263246"/></pattern>
-        <clipPath id={`${key}-demo`}><rect x="77" y="1180" width="796" height="166" rx="13"/></clipPath>
-        <clipPath id={`${key}-wipe`}><rect x="77" y="1180" width={Math.max(0, split - 77)} height="166"/></clipPath>
-      </defs>
-      <path d={`M ${650 + p * 100} 0 L 1080 0 L 1080 1700 L ${140 + p * 100} 1700 Z`} fill={`url(#${key}-light)`}/>
-      {Array.from({length: 9}, (_: unknown, i: number) => <path key={i} d={`M ${50 + i * 150 - frame * 0.7} 210 L ${-250 + i * 150 - frame * 0.7} 1440`} fill="none" stroke={C.ice} strokeOpacity="0.075"/>)}
-      {Array.from({length: 16}, (_: unknown, i: number) => <rect key={i} x={70 + (i * 197) % 815} y={240 + ((i * 113 + frame * 1.4) % 1160)} width={i % 3 === 0 ? 15 : 3} height="3" fill={C.ice} opacity={0.12 + 0.2 * Math.sin(frame * 0.04 + i) ** 2}/>)}
-      <text x="64" y="246" fill={C.ice} fontSize="20" fontFamily={FONT_MONO} letterSpacing="4">ALPHA / LAYER COMPOSITING</text>
-      <text x="60" y="316" fill={C.white} fontSize="57" fontWeight="800">透明数字人，进入你的画面</text>
-      <text x="64" y="366" fill={C.muted} fontSize="25">透明 WebM · 保留人物，透出背景</text>
-      <path d="M 78 1130 H 205 M 78 1123 V 1137" fill="none" stroke={C.ice} strokeWidth="2"/>
-      <circle cx="222" cy="1130" r="12" fill="none" stroke={C.ice} strokeWidth="2"/>
-      <path d="M 230 1138 L 239 1147" stroke={C.ice} strokeWidth="2"/>
-      <text x="254" y="1138" fill={C.ice} fontSize="22" fontWeight="700">透明 WebM 数字人设置</text>
-      <text x="78" y="1170" fill={C.muted} fontSize="18">透明合成原理示意 · 抽象轮廓，非实拍素材</text>
-      <g clipPath={`url(#${key}-demo)`}>
-        <rect x="77" y="1180" width="796" height="166" fill={`url(#${key}-checker)`}/>
-        <g clipPath={`url(#${key}-wipe)`}>
-          <rect x="77" y="1180" width="796" height="166" fill="#102541"/>
-          {Array.from({length: 12}, (_: unknown, i: number) => <path key={i} d={`M ${-100 + i * 100 + frame * 1.4 % 100} 1180 L ${-200 + i * 100 + frame * 1.4 % 100} 1346`} stroke={C.blue} strokeWidth="2" opacity="0.38"/>)}
-          <circle cx={675 + 30 * Math.sin(frame / 25)} cy="1260" r={50 + pulse * 7} fill="none" stroke={C.ice} strokeOpacity="0.3"/>
-        </g>
-        <g transform={`translate(${466 + Math.sin(frame / 23) * 3} ${1214 - Math.sin(frame / 19) * 2})`}>
-          <ellipse cx="0" cy="123" rx="87" ry="8" fill={C.blue} opacity="0.23"/>
-          <circle cx="0" cy="7" r="24" fill={`url(#${key}-person)`}/>
-          <path d="M -20 38 Q -59 42 -70 83 L -79 120 H 79 L 70 83 Q 59 42 20 38 L 17 29 H -17 Z" fill={`url(#${key}-person)`}/>
-          <path d="M -40 61 Q 0 87 40 61 M 0 52 V 118" fill="none" stroke="#E7F2FF" strokeOpacity="0.45" strokeWidth="2"/>
-          <circle cx="0" cy="7" r={30 + pulse * 3} fill="none" stroke={C.ice} strokeOpacity="0.3"/>
-        </g>
-        <line x1={split} y1="1180" x2={split} y2="1346" stroke={C.ice} strokeWidth="3"/>
-        <circle cx={split} cy="1193" r="5" fill={C.white}/>
-        <text x="96" y="1210" fill={C.white} fontFamily={FONT_MONO} fontSize="17">BACKGROUND</text>
-        <text x="690" y="1327" fill={C.white} fontFamily={FONT_MONO} fontSize="17">α = 0 → 1</text>
-      </g>
-      <rect x="77" y="1180" width="796" height="166" rx="13" fill="none" stroke="#344B6A"/>
-      <text x="78" y="1393" fill={C.ice} fontSize="23" fontFamily={FONT_MONO}>C = α · 人物 + (1 − α) · 背景</text>
-    </svg>
-    <WorkbenchShot scene={scene} top={398} height={704} p={p} pulse={pulse}/>
-  </AbsoluteFill>;
+type Hoof={frame:number;kind:string;intensity?:number};
+function readHooves(scene:any):Hoof[]{const raw:unknown=scene.actionEvents;if(scene.actionMode!=='cavalry'||!Array.isArray(raw)) return [];return raw.filter((v:unknown):v is Hoof=>{if(!v||typeof v!=='object')return false;const e=v as Partial<Hoof>;return typeof e.frame==='number'&&Number.isFinite(e.frame)&&(e.kind==='hoof'||e.kind==='hoof_stomp');}).sort((a:Hoof,b:Hoof):number=>a.frame-b.frame);}
+const Scene_scene_19:React.FC<CustomSceneProps> = ({scene,idx}:CustomSceneProps) => {
+  const f=useCurrentFrame(),t=progress(f,scene),events=readHooves(scene),last=events.filter((e:Hoof):boolean=>e.frame<=f).pop(),next=events.find((e:Hoof):boolean=>e.frame>f);
+  const first=events[0]?.frame??0,span=Math.max(1,Number(scene.durationInFrames??61)-1-first);
+  const run=(frame:number):number=>250+465*ease((frame-first)/span);
+  const phase=last?clamp((f-last.frame)/Math.max(1,(next?.frame??last.frame+Math.max(1,(last.frame-(events[events.indexOf(last)-1]?.frame??last.frame-15))))-last.frame)):0;
+  const stride=Math.sin(PI*phase),x=run(f),base=506,bob=8*stride;
+  return <AbsoluteFill style={page}><svg style={layer} viewBox='0 0 1080 1920'><Sky idx={idx} f={f} sunX={256} sunY={358} r={199}/><InkText x={56} y={142} size={79}>续程</InkText><InkText x={60} y={204} size={28} mono>暂停 · 恢复 · 断点重试</InkText><path d='M0 509H220l-15 13H0Z M244 509H1080v13H237Z' fill='#21171c'/><g transform={`translate(${x} ${base-bob})`} fill={INK}>{[-62,-42,33,55].map((hip:number,i:number):React.ReactElement=>{const sign=i%2?1:-1,k=hip+sign*30*stride,foot=hip+sign*53*stride;return <path key={i} d={`M${hip} -68 L${k} ${-35+(i%2?9:0)*stride} L${foot} ${-(i%2?20:3)*stride+bob} l12 0`} fill='none' stroke={i===0||i===2?'#55332f':INK} strokeWidth='9' strokeLinejoin='bevel'/>;})}<path d={`M-83 -91 Q-111 ${-117-10*stride} -132 -68 L-155 -40 Q-122 -45 -103 -67L-73 -63Z`}/><path d='M-90 -83 Q-100 -116 -60 -123 Q-26 -129 18 -119 L47 -129 62 -159 77 -172 80 -191 90 -174 102 -182 99 -167 129 -143 126 -133 111 -131 91 -140 Q88 -102 71 -75 Q59 -56 35 -60 L-54 -62 Q-78 -58 -90 -83Z'/><path d='M-48 -120Q-3 -107 36 -122L27 -99 -36 -101Z' fill='#ac6749'/><g transform={`translate(-7 ${-179+3*stride}) rotate(8) scale(.53)`}><Profile/><path d='M-25 15L12 15 39 110 11 127 -50 105Z'/><path d='M-26 23Q-66 54 -132 46L-76 77 -143 72Q-97 103 -36 83Z'/><path d='M7 39L49 64 98 40' stroke={INK} fill='none' strokeWidth='17'/></g><path d='M-11 -120L19 -96 5 -66 -7 -67 -2 -92 -26 -109Z'/><path d='M42 -157Q78 -131 113 -141' fill='none' stroke={G} strokeWidth='2'/></g>{events.map((e:Hoof,i:number):React.ReactElement|null=>{const age=f-e.frame;if(age<0||age>11)return null;const k=age/11;return <g key={i} opacity={(1-k)*.65}>{ids(e.kind==='hoof_stomp'?12:7).map((j:number):React.ReactElement=><ellipse key={j} cx={run(e.frame)-42-k*(10+j*7)} cy={base-Math.sin(PI*k)*(6+j%4*6)} rx={2+k*(3+j%3)} ry={1.5+k*2} fill={G}/>)}</g>;})}</svg><div style={{position:'absolute',top:569,left:25,height:52,right:225,color:P,font:`600 30px ${FONT_SANS}`}}>任务监控 / 执行日志</div><WholeShot src={scene.publicAssetFiles?.[0]??monitor} top={621} anchor={[.926,.454,.05,.032]} strength={ease((t-.12)/.25)} label='完整任务监控页，从此重试按钮与执行日志'/></AbsoluteFill>;
 };
 
-const Scene_scene_15: React.FC<CustomSceneProps> = ({scene, idx}: CustomSceneProps) => {
-  const {frame, p, pulse} = useMotion(scene);
-  const key = `timing15-${idx}`;
-  const generate = phase(p, 0.01, 0.26);
-  const probe = phase(p, 0.2, 0.53);
-  const refill = phase(p, 0.48, 0.84);
-  const lock = phase(p, 0.74, 0.96);
-  const displayedTime = (2.08 * probe).toFixed(2);
-  const displayedFrames = Math.round(63 * refill);
-  const samples: Array<{label: string; duration: string; frames: number; x: number; width: number}> = [
-    {label: '01', duration: '1.24', frames: 38, x: 108, width: 179},
-    {label: '02', duration: '2.08', frames: 63, x: 299, width: 297},
-    {label: '03', duration: '1.67', frames: 51, x: 608, width: 240},
-  ];
-  return <AbsoluteFill style={{backgroundColor: C.bg, fontFamily: FONT_SANS, overflow: 'hidden'}}>
-    <svg width="1080" height="1920" viewBox="0 0 1080 1920" style={{position: 'absolute', inset: 0}}>
-      <defs>
-        <radialGradient id={`${key}-energy`}><stop stopColor={C.blue} stopOpacity="0.3"/><stop offset="1" stopColor={C.bg} stopOpacity="0"/></radialGradient>
-        <linearGradient id={`${key}-flow`} x1="0" y1="0" x2="0" y2="1"><stop stopColor={C.ice}/><stop offset="1" stopColor={C.blue}/></linearGradient>
-        <clipPath id={`${key}-wave`}><rect x="112" y="510" width={690 * generate} height="112"/></clipPath>
-        <clipPath id={`${key}-measure`}><rect x="108" y="731" width="740" height="235" rx="21"/></clipPath>
-      </defs>
-      <ellipse cx={485 + p * 32} cy="835" rx={590 + pulse * 18} ry="750" fill={`url(#${key}-energy)`}/>
-      {Array.from({length: 18}, (_: unknown, i: number) => <path key={i} d={`M 48 ${240 + i * 70 + frame * 0.35 % 70} H 899`} stroke={C.ice} strokeOpacity={i % 3 === 0 ? 0.075 : 0.035}/>)}
-      {Array.from({length: 12}, (_: unknown, i: number) => <path key={i} d={`M ${50 + i * 78} 225 V 1440`} stroke={C.ice} strokeOpacity="0.035"/>)}
-      {Array.from({length: 25}, (_: unknown, i: number) => <circle key={i} cx={70 + ((i * 193 + frame * 0.6) % 810)} cy={380 + ((i * 89 - frame * 2 + 1080) % 1030)} r={i % 5 === 0 ? 2.7 : 1.3} fill={i % 5 === 0 ? C.gold : C.ice} opacity={0.12 + pulse * 0.22}/>)}
-      <text x="64" y="246" fill={C.ice} fontSize="20" fontFamily={FONT_MONO} letterSpacing="4">AUDIO FIRST / FRAME ACCURATE</text>
-      <text x="60" y="316" fill={C.white} fontSize="57" fontWeight="800">先测声音，再填画面帧数</text>
-      <text x="64" y="368" fill={C.muted} fontSize="25">逐句生成 → 实测时长 → 回填镜头</text>
-      <g transform={`translate(${480 * (1 - (1 + 0.008 * p))} ${-4 * p}) scale(${1 + 0.008 * p})`}>
-        <text x="108" y="456" fill={C.white} fontSize="29" fontWeight="700">IndexTTS-2.5</text>
-        <text x="625" y="456" fill={C.muted} fontFamily={FONT_MONO} fontSize="18">SENTENCE AUDIO</text>
-        <path d="M 108 485 H 848" stroke="#2A3C57" strokeWidth="1"/>
-        <g clipPath={`url(#${key}-wave)`}>
-          {Array.from({length: 86}, (_: unknown, i: number) => {
-            const amplitude = 8 + 39 * Math.abs(Math.sin(i * 0.67)) * (0.42 + 0.58 * Math.sin(i * 0.19 + frame * 0.045) ** 2);
-            return <rect key={i} x={114 + i * 8} y={565 - amplitude} width="4" height={amplitude * 2} rx="2" fill={i < 33 ? C.ice : i < 64 ? C.blue : C.ice}/>;
-          })}
-        </g>
-        <text x="110" y="643" fill={C.muted} fontSize="18" fontFamily={FONT_MONO}>WAV 01</text>
-        <text x="365" y="643" fill={C.muted} fontSize="18" fontFamily={FONT_MONO}>WAV 02</text>
-        <text x="646" y="643" fill={C.muted} fontSize="18" fontFamily={FONT_MONO}>WAV 03</text>
-        <path d="M 478 661 V 711 M 465 698 L 478 711 L 491 698" fill="none" stroke="#2C415D" strokeWidth="3"/>
-        <path d="M 478 661 V 711 M 465 698 L 478 711 L 491 698" fill="none" stroke={C.ice} strokeWidth="3" pathLength="1" strokeDasharray="1" strokeDashoffset={1 - probe}/>
-        <rect x="108" y="731" width="740" height="235" rx="21" fill="#0B1220" stroke={C.ice} strokeOpacity={0.3 + probe * 0.5}/>
-        <g clipPath={`url(#${key}-measure)`}>
-          <rect x={80 + probe * 730 + Math.sin(frame * 0.08) * 12} y="731" width="45" height="235" fill={C.ice} opacity="0.06"/>
-          <text x="137" y="776" fill={C.ice} fontFamily={FONT_MONO} fontSize="23">ffprobe</text>
-          <text x="137" y="808" fill={C.muted} fontSize="18">读取音频实际时长</text>
-          <text x="134" y="911" fill={C.white} fontSize="91" fontWeight="800" fontFamily={FONT_MONO}>{displayedTime}<tspan fontSize="31" fill={C.ice}> s</tspan></text>
-          <path d="M 473 790 V 924" stroke="#2B3A51"/>
-          <text x="505" y="781" fill={C.muted} fontSize="17" fontFamily={FONT_MONO}>EXAMPLE / 30 FPS</text>
-          <text x="505" y="828" fill={C.ice} fontSize="23" fontFamily={FONT_MONO}>ceil(2.08 × 30)</text>
-          <text x="505" y="912" fill={C.white} fontSize="73" fontWeight="800" fontFamily={FONT_MONO}>{displayedFrames}<tspan fill={C.ice} fontSize="23"> 帧</tspan></text>
-          <path d="M 108 964 H 848" stroke={C.blue} strokeWidth={4 + pulse * 2}/>
-        </g>
-        <path d="M 478 981 V 1017 M 466 1005 L 478 1017 L 490 1005" stroke={C.ice} strokeWidth="3" fill="none" opacity={0.2 + refill * 0.8}/>
-        <text x="108" y="1059" fill={C.white} fontSize="26" fontWeight="700">回填镜头</text>
-        <text x="267" y="1059" fill={C.ice} fontSize="21" fontFamily={FONT_MONO}>durationInFrames</text>
-        <text x="108" y="1093" fill={C.muted} fontSize="17">示例数据 · 每句独立测时，不依赖估算语速</text>
-        {samples.map((s: {label: string; duration: string; frames: number; x: number; width: number}, i: number) => {
-          const on = phase(p, 0.47 + i * 0.065, 0.71 + i * 0.065);
-          const bars = Math.max(1, Math.floor(s.width / 15));
-          return <g key={s.label} opacity={0.22 + on * 0.78}>
-            <rect x={s.x} y="1120" width={s.width} height="69" rx="7" fill="#142B4C" stroke={C.ice} strokeOpacity="0.7"/>
-            {Array.from({length: bars}, (_: unknown, j: number) => <path key={j} d={`M ${s.x + 10 + j * 15} 1131 V 1176`} stroke={C.ice} strokeOpacity={j / bars < on ? 0.28 : 0.05}/>)}
-            <text x={s.x + 13} y="1164" fill={C.white} fontFamily={FONT_MONO} fontSize="23" fontWeight="700">{s.frames} f</text>
-            <rect x={s.x} y="1202" width={s.width - 5} height="48" rx="6" fill="#182436"/>
-            {Array.from({length: bars}, (_: unknown, j: number) => {
-              const h = 5 + Math.abs(Math.sin(j * 1.2 + i * 3)) * 22;
-              return <rect key={j} x={s.x + 8 + j * 15} y={1226 - h / 2} width="3" height={h} rx="1" fill={C.ice}/>;
-            })}
-            <rect x={s.x + s.width - 5} y="1202" width="5" height="48" fill={C.gold} opacity={lock}/>
-            <text x={s.x + 10} y="1281" fill={C.muted} fontFamily={FONT_MONO} fontSize="18">{s.duration} s</text>
-            <line x1={s.x + s.width} y1="1108" x2={s.x + s.width} y2="1260" stroke={C.gold} strokeWidth="2" strokeDasharray="5 5" opacity={lock}/>
-          </g>;
-        })}
-        <g opacity={0.3 + lock * 0.7}>
-          <path d="M 825 1292 V 1301 Q 825 1313 812 1313 H 578" fill="none" stroke={C.gold} strokeWidth="2"/>
-          <text x="110" y="1330" fill={C.ice} fontFamily={FONT_MONO} fontSize="26">N = ceil(t × fps)</text>
-          <text x="505" y="1344" fill={C.gold} fontSize="21" fontWeight="700">向上取整 · 末帧补齐</text>
-        </g>
-        <text x="110" y="1393" fill={C.muted} fontSize="19">取整差小于 1 帧；示意对齐机制，并非零误差实测报告</text>
-      </g>
-      <circle cx={108 + 740 * ((frame * 0.013) % 1)} cy="1424" r={3 + pulse * 2} fill={C.ice}/>
-      <path d="M 108 1424 H 848" stroke={C.blue} strokeOpacity="0.3"/>
-    </svg>
-  </AbsoluteFill>;
+const Scene_scene_20:React.FC<CustomSceneProps> = ({scene,idx}:CustomSceneProps) => {
+  const f=useCurrentFrame(),t=progress(f,scene),raise=ease(t/.28),py=651-43*raise;
+  const angle=9*Math.exp(-3.8*t)*Math.cos(12*t),rad=angle*PI/180;
+  const bx=(d:number):number=>557+d*Math.cos(rad),by=(d:number):number=>py+d*Math.sin(rad);
+  const moment=(u:number):number=>.55+.19*Math.sin(u*17)+.13*Math.sin(u*36+.3)+.06*Math.cos(u*51);
+  // Illustrative energy trace only: the dial is not a measurement of the soundtrack.
+  const avg=(u:number):number=>{let s=0;for(let i=0;i<=48;i++)s+=moment(u*i/48);return s/49;};
+  const waveX=(u:number):number=>112+851*u, waveY=(u:number):number=>1125-(moment(u)-.55)*216;
+  const gauge=(n:number):number=>112+851*n;
+  return <AbsoluteFill style={page}><svg style={layer} viewBox='0 0 1080 1920'><Sky idx={idx} f={f} sunX={315} sunY={547} r={263}/><InkText x={56} y={167} size={87}>校声</InkText><InkText x={62} y={243} size={43} mono>EBU R128</InkText><g transform={`translate(281 ${504-raise*4})`}><Profile tilt={6-raise*3}/></g><path d='M247 515Q198 535 185 614 L141 835 62 946 Q229 986 419 935 L374 850 344 662 309 541Z' fill={INK}/><path d={`M286 552 Q329 538 373 ${551-raise*19} L463 ${510-raise*32} 530 ${514-raise*43} 542 ${504-raise*43} 559 ${505-raise*43} 571 ${517-raise*43} 564 ${531-raise*43} 545 ${536-raise*43} 528 ${530-raise*43} 404 ${602-raise*28} 334 623Z`} fill={INK}/><path d='M238 557Q256 604 291 631 M211 616l-23 171' fill='none' stroke='#9a6951' strokeWidth='5'/><path d={`M549 ${527-raise*43} Q557 ${545-raise*43} 565 ${527-raise*43} M557 ${538-raise*43}V${py}`} fill='none' stroke={P} strokeWidth='4'/><g transform={`translate(557 ${py}) rotate(${angle})`}><path d='M-196 -8L351 -6 369 1 347 11 -205 10Z' fill='#af7549' stroke={G} strokeWidth='3'/>{ids(25).map((i:number):React.ReactElement=><path key={i} d={`M${28+i*12} -6v${i%5?6:12}`} stroke={INK} strokeWidth='2'/>)}<circle r='10' fill={P}/></g><g transform={`translate(${bx(-165)} ${by(-165)})`}><path d='M0 6l-66 170h132L0 6Z' fill='none' stroke={G} strokeWidth='3'/><path d='M-76 172H76Q48 219 0 215Q-54 215 -76 172Z' fill='#71483a' stroke={G} strokeWidth='4'/></g><g transform={`translate(${bx(160+64*avg(t))} ${by(160+64*avg(t))})`}><path d='M0 0v95' stroke={P} strokeWidth='4'/><path d='M-12 95Q0 74 12 95L17 112 33 159 Q7 172 -35 160L-18 109Z' fill='#93623a' stroke={G} strokeWidth='4'/><path d='M-24 146h49' stroke={P} strokeWidth='2'/></g><path d='M76 1010h933M76 1356h933' stroke='#9d7155' strokeWidth='2'/><InkText x={102} y={1064} size={32}>瞬时响度</InkText><text x='957' y='1064' textAnchor='end' fill={G} fontSize='24' fontFamily={FONT_SANS}>包络示意</text><path d={trace(160,waveX,waveY)} fill='none' stroke='#78504b' strokeWidth='3'/><path d={trace(160,(u:number):number=>waveX(u*t),(u:number):number=>waveY(u*t))} fill='none' stroke={R} strokeWidth='5'/><circle cx={waveX(t)} cy={waveY(t)} r='8' fill={P}/><InkText x={102} y={1244} size={32} color={G}>整段积分响度</InkText><path d='M112 1293H963' stroke={G} strokeWidth='3'/>{ids(41).map((i:number):React.ReactElement=><path key={i} d={`M${112+i*851/40} 1293v${i%5?8:19}`} stroke={G} strokeWidth='2'/>)}<g transform={`translate(${gauge(avg(t))} 1293)`}><path d='M0 0l-11 -18h22Z' fill={G}/><circle cy='-25' r='6' fill={P}/></g></svg></AbsoluteFill>;
 };
 
 export interface CustomSceneProps { scene: any; idx: number; total: number; beats: any[]; }
 export const BATCH_05_SCENES: Record<string, React.FC<CustomSceneProps>> = {
-  'scene-13': Scene_scene_13,
-  'scene-14': Scene_scene_14,
-  'scene-15': Scene_scene_15
+  'scene-17': Scene_scene_17,
+  'scene-18': Scene_scene_18,
+  'scene-19': Scene_scene_19,
+  'scene-20': Scene_scene_20
 };

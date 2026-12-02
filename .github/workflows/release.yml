@@ -27,11 +27,22 @@ jobs:
           node -c packages/shared/index.js
           node -c packages/dsh-preset-video/index.js
           node -c packages/dsh-tool-local-tts/tts-installer.js
+          node -c packages/dsh-tool-avatar/avatar-engine.js
+          node -c packages/dsh-tool-video-suite/index.js
+          node -c packages/dsh-tool-video-suite/qa-checker.js
+          node -c packages/dsh-tool-video-suite/determinism-check.js
+          node -c packages/dsh-tool-video-suite/frame-renderer.js
+          node -c packages/dsh-tool-video-suite/segment-cache.js
           node -c packages/dsh-tool-media/reference-analyzer.js
           node -c packages/dsh-tool-media/cloud-media.js
           node -c packages/dsh-tool-media/template-plaza.js
           node -c packages/dsh-web-video-workbench/lib/index.js
           node -c packages/dsh-web-video-workbench/lib/client.js
+
+      - name: Run fast contract tests
+        run: |
+          node --test scripts/test-wave1b-foundation.mjs
+          node --test scripts/test-wave1b-w1a-fixes.mjs
 
       - name: Pack prebuilt bundle tarball & optional TTS installer pack
         id: pack

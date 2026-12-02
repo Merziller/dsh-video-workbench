@@ -1,377 +1,126 @@
-import React from 'react';
-import {AbsoluteFill, useCurrentFrame, useVideoConfig} from 'remotion';
-import {FONT_SANS, FONT_MONO} from '../lib/shotcraft';
+import * as React from 'react';
+import { AbsoluteFill, Img, staticFile, useCurrentFrame } from 'remotion';
+import { FONT_MONO, FONT_SANS, FONT_SERIF } from '../lib/shotcraft';
 
-const C = {
-  bg: '#050608',
-  panel: '#10141E',
-  white: '#F1F5F9',
-  muted: '#94A3B8',
-  blue: '#2F7BFF',
-  ice: '#7DB2FF',
-  gold: '#F5B92E',
-};
-const clamp = (v: number): number => Math.min(1, Math.max(0, v));
-const ramp = (p: number, a: number, b: number): number => clamp((p - a) / (b - a));
-const ease = (v: number): number => 1 - Math.pow(1 - clamp(v), 3);
-const indices = (n: number): number[] => Array.from({length: n}, (_: unknown, i: number): number => i);
+const ink = '#171117';
+const brass = '#e9b660';
+const ivory = '#fff0cc';
+const cap = (v: number): number => Math.max(0, Math.min(1, v));
+const ease = (v: number): number => { const t = cap(v); return t * t * (3 - 2 * t); };
+const seq = (n: number): number[] => Array.from({ length: n }, (_: unknown, i: number): number => i);
+const canvas: React.CSSProperties = { position: 'absolute', inset: 0, width: '100%', height: '100%' };
+const engraving: React.CSSProperties = { paintOrder: 'stroke', stroke: '#2b1720', strokeWidth: 4, strokeLinejoin: 'round' };
+interface ActionMark { frame: number; kind: string; intensity?: number }
 
-function useMotion(scene: any, beats: any[]): {f: number; p: number; pulse: number; fps: number} {
-  const rawFrame = useCurrentFrame();
-  const {fps} = useVideoConfig();
-  const duration = Math.max(2, Number(scene?.durationInFrames) || 107);
-  const f = Math.max(0, Math.min(duration - 1, rawFrame));
-  const p = f / (duration - 1);
-  const beatFrames = fps * 60 / 118;
-  let pulse = Math.exp(-((f % beatFrames) / 3.6));
-  beats.forEach((beat: any): void => {
-    const seconds: unknown = typeof beat === 'number' ? beat : beat?.timeSec ?? beat?.time;
-    if (typeof seconds !== 'number' || !Number.isFinite(seconds)) return;
-    const local = (seconds - (Number(scene?.startSec) || 0)) * fps;
-    const age = f - local;
-    if (age >= 0 && age < 14) pulse = Math.max(pulse, Math.exp(-age / 3.6));
-  });
-  return {f, p, pulse, fps};
-}
-
-const SpaceField: React.FC<{f: number; variant: number}> = ({f, variant}) => (
-  <g pointerEvents="none">
-    {indices(13).map((i: number) => (
-      <path key={`grid-${i}`} d={`M ${70 + i * 78} 225 V 1460`} stroke={C.ice} strokeWidth="1" opacity={i % 3 === 0 ? 0.065 : 0.027}/>
-    ))}
-    {indices(17).map((i: number) => (
-      <path key={`row-${i}`} d={`M 40 ${230 + i * 76} H 1040`} stroke={C.ice} strokeWidth="1" opacity="0.035"/>
-    ))}
-    {indices(34).map((i: number) => {
-      const x = 60 + ((i * 137 + f * (0.55 + (i % 4) * 0.22) + variant * 31) % 950);
-      const y = 250 + ((i * 191 + variant * 73 - f * (0.6 + (i % 3) * 0.3) + 4000) % 1170);
-      return <circle key={`dust-${i}`} cx={x} cy={y} r={i % 7 === 0 ? 2.4 : 1.2} fill={i % 6 === 0 ? C.gold : C.ice} opacity={0.15 + 0.17 * Math.sin(i + f * 0.055) ** 2}/>;
-    })}
-  </g>
-);
-
-const Scene_scene_07: React.FC<CustomSceneProps> = ({scene, idx, beats}) => {
-  const {f, p, pulse} = useMotion(scene, beats);
-  const reveal = ease(ramp(p, 0, 0.18));
-  const sync = ease(ramp(p, 0.25, 0.65));
-  const out = ease(ramp(p, 0.58, 0.9));
-  const theta = f * 0.057;
-  const frameLabel = String(Math.floor(f)).padStart(3, '0');
-  const zoom = 1 + p * 0.022 + pulse * 0.004;
-  const engines: {x: number; title: string; sub: string; color: string; tag: string}[] = [
-    {x: 90, title: 'Remotion 4.x', sub: 'React TSX', color: C.ice, tag: 'ENGINE A'},
-    {x: 510, title: 'HTML5', sub: 'GSAP / Canvas', color: C.gold, tag: 'ENGINE B'},
-  ];
-  return (
-    <AbsoluteFill style={{backgroundColor: C.bg, fontFamily: FONT_SANS}}>
-      <svg width="1080" height="1920" viewBox="0 0 1080 1920" role="img" aria-label="双引擎同步逐帧渲染架构示意">
-        <defs>
-          <radialGradient id={`s07-bg-${idx}`} cx="48%" cy="39%" r="65%"><stop offset="0" stopColor="#102C55"/><stop offset="0.62" stopColor="#080F1C"/><stop offset="1" stopColor={C.bg}/></radialGradient>
-          <linearGradient id={`s07-flow-${idx}`} x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor={C.ice}/><stop offset="0.52" stopColor={C.blue}/><stop offset="1" stopColor={C.gold}/></linearGradient>
-          <filter id={`s07-glow-${idx}`} x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="7"/></filter>
-          <clipPath id={`s07-reveal-${idx}`}><rect x="75" y="490" width={810 * reveal} height="900"/></clipPath>
-        </defs>
-        <rect width="1080" height="1920" fill={`url(#s07-bg-${idx})`}/>
-        <SpaceField f={f} variant={7}/>
-        <g fontFamily={FONT_SANS}>
-          <text x="90" y="258" fill={C.ice} fontFamily={FONT_MONO} fontSize="22" letterSpacing="4">DSH / DUAL RENDER ENGINES</text>
-          <text x="85" y="345" fill={C.white} fontSize="70" fontWeight="900">双引擎，</text>
-          <text x="85" y="429" fill={C.white} fontSize="70" fontWeight="900">不是<tspan fill={C.ice}>双份录像</tspan></text>
-          <path d={`M 90 460 H ${90 + 780 * reveal}`} stroke={C.ice} strokeWidth="3"/>
-        </g>
-        <g transform={`translate(480 920) scale(${zoom}) translate(-480 -920)`} clipPath={`url(#s07-reveal-${idx})`}>
-          {engines.map((engine: {x: number; title: string; sub: string; color: string; tag: string}, i: number) => (
-            <g key={engine.tag} transform={`translate(${engine.x} ${520 + (1 - reveal) * (i === 0 ? 32 : 58)})`}>
-              <rect width="360" height="548" rx="22" fill={C.panel} stroke={engine.color} strokeOpacity={0.4 + pulse * 0.3} strokeWidth="2"/>
-              <path d="M 22 0 H 108 M 0 22 V 105 M 252 548 H 338 M 360 443 V 526" fill="none" stroke={engine.color} strokeWidth="4"/>
-              <text x="26" y="41" fill={engine.color} fontFamily={FONT_MONO} fontSize="19" letterSpacing="2">{engine.tag}</text>
-              <circle cx="324" cy="34" r={4 + pulse * 2} fill={engine.color}/>
-              <text x="26" y="92" fill={C.white} fontSize="34" fontWeight="800">{engine.title}</text>
-              <text x="26" y="130" fill={C.muted} fontFamily={FONT_MONO} fontSize="24">{engine.sub}</text>
-              <path d="M 24 155 H 336" stroke={engine.color} strokeOpacity="0.23"/>
-              <g transform="translate(180 310)">
-                <circle r="116" fill="#070C15" stroke={engine.color} strokeOpacity="0.18"/>
-                <ellipse rx="125" ry="43" fill="none" stroke={engine.color} strokeOpacity="0.3" transform={`rotate(${theta * 17})`}/>
-                <ellipse rx="125" ry="43" fill="none" stroke={engine.color} strokeOpacity="0.18" transform={`rotate(${60 + theta * 17})`}/>
-                <circle r={87 + pulse * 6} fill="none" stroke={engine.color} opacity="0.12" strokeWidth="10"/>
-                <g transform={`rotate(${theta * 45}) scale(${0.91 + 0.09 * Math.sin(theta * 2)})`}>
-                  <path d="M 0 -78 L 68 -39 L 68 39 L 0 78 L -68 39 L -68 -39 Z" fill={engine.color} fillOpacity="0.1" stroke={engine.color} strokeWidth="3"/>
-                  <path d="M 0 -78 V 0 M 68 39 L 0 0 L -68 39 M 0 0 L 68 -39 M 0 0 L -68 -39 M 0 0 V 78" fill="none" stroke={engine.color} strokeOpacity="0.5" strokeWidth="2"/>
-                  <circle r={15 + 4 * pulse} fill={engine.color}/>
-                </g>
-                {indices(3).map((j: number) => {
-                  const a = theta + j * Math.PI * 2 / 3;
-                  return <circle key={j} cx={Math.cos(a) * 116} cy={Math.sin(a) * 116} r="5" fill={engine.color}/>;
-                })}
-              </g>
-              <path d="M 26 459 H 334" stroke={engine.color} strokeOpacity="0.22"/>
-              <text x="26" y="498" fill={C.muted} fontFamily={FONT_MONO} fontSize="20">FRAME</text>
-              <text x="333" y="502" textAnchor="end" fill={engine.color} fontFamily={FONT_MONO} fontSize="37" fontWeight="800">{frameLabel}</text>
-              <rect x="26" y="522" width={308 * p} height="4" rx="2" fill={engine.color}/>
-            </g>
-          ))}
-          <path d="M 450 794 H 510" stroke={C.ice} strokeWidth="2" strokeDasharray="4 5" strokeDashoffset={-f * 2}/>
-          <circle cx="480" cy="794" r={8 + pulse * 3} fill={C.white}/>
-          <path d="M 270 1070 V 1110 H 690 V 1070" fill="none" stroke={`url(#s07-flow-${idx})`} strokeWidth="3" pathLength="1" strokeDasharray="1" strokeDashoffset={1 - sync}/>
-          <text x="480" y="1157" textAnchor="middle" fill={C.ice} fontFamily={FONT_MONO} fontSize="21" letterSpacing="2">SAME FRAME / SAME GEOMETRY</text>
-          <g transform="translate(108 1180)">
-            {indices(12).map((i: number) => {
-              const active = Math.floor(f / 3) % 12 === i;
-              return <g key={i} transform={`translate(${i * 63} 0)`}><rect width="53" height="54" rx="5" fill={active ? C.ice : '#111F32'} stroke={C.ice} strokeOpacity={active ? 1 : 0.25}/><text x="26.5" y="34" fill={active ? C.bg : C.muted} fontFamily={FONT_MONO} fontSize="18" textAnchor="middle">{String(Math.max(0, Math.floor(f) - 5 + i)).padStart(3, '0')}</text></g>;
-            })}
-          </g>
-          <path d="M 480 1248 V 1287" stroke={C.ice} strokeWidth="3" strokeDasharray="5 7" strokeDashoffset={-f * 2}/>
-          <g opacity={out} transform={`translate(0 ${(1 - out) * 22})`}>
-            <rect x="180" y="1290" width="600" height="88" rx="15" fill="#112542" stroke={C.ice} strokeOpacity="0.6"/>
-            <path d="M 211 1317 L 211 1351 L 239 1334 Z" fill={C.ice}/>
-            <text x="273" y="1347" fill={C.white} fontSize="35" fontWeight="800">统一视频输出</text>
-            <text x="744" y="1343" textAnchor="end" fill={C.gold} fontSize="25" fontWeight="700">非录屏</text>
-          </g>
-        </g>
-        <path d={`M ${-400 + p * 1800} 490 l 190 -50`} stroke={C.ice} strokeWidth="2" opacity={0.1 + pulse * 0.12}/>
-        <text x="90" y="1432" fill={C.muted} fontFamily={FONT_MONO} fontSize="19">渲染机制示意 · 不涉及性能对比</text>
-      </svg>
-    </AbsoluteFill>
-  );
+// Local coordinates: saddle at (0,0), near fore hoof at (73,85) in the planted pose.
+const Courser: React.FC<{ phase: number; reach: number }> = ({ phase, reach }) => {
+  const wind = Math.sin(phase);
+  const leg = (x: number, far: boolean, hind: boolean): React.ReactElement => {
+    const a = hind ? -31 + 14 * wind : -19 + 19 * reach;
+    const k = hind ? 45 - 16 * reach : 53 * (1 - reach);
+    return <g transform={`translate(${x} 18) rotate(${a + (far ? 23 : 0)})`} fill={far ? '#4c3030' : ink}>
+      <path d='M-14 -6 Q5 -14 13 0 L7 36 Q0 44 -6 36 Z'/><g transform={`translate(1 35) rotate(${k})`}><path d='M-6 -4 L7 -3 L4 23 L11 29 L10 33 L-4 33 L-5 26 Z'/><path d='M-4 32 L10 32' stroke={brass} strokeWidth='1.6'/></g>
+    </g>;
+  };
+  return <g>
+    {leg(-69,true,true)}{leg(55,true,false)}
+    <path d={`M-78 -13 Q-111 ${-32+wind*7} -135 -9 Q-149 1 -167 ${-12+wind*9} Q-146 19 -117 11 L-136 22 Q-101 21 -79 3Z`} fill={ink}/>
+    <path d='M-90 6 Q-98 -23 -72 -31 Q-45 -44 -10 -30 Q18 -24 42 -37 Q57 -49 64 -81 L81 -103 L87 -119 L93 -102 L102 -113 L102 -96 Q119 -93 123 -78 L142 -64 L137 -51 L122 -48 L101 -60 Q91 -62 87 -42 L79 -8 Q79 18 59 29 Q29 37 -6 25 Q-30 20 -49 30 Q-80 37 -90 6Z' fill={ink} stroke='#ac7950' strokeWidth='1.5'/>
+    <path d='M81 -99 Q56 -94 42 -70 L54 -73 L37 -49 L52 -54 L47 -39 Q69 -52 81 -99Z' fill={ink}/>
+    {leg(-70,false,true)}{leg(72,false,false)}
+    <path d='M-46 -30 Q-21 -33 5 -26 L-3 -3 L-32 2Z' fill='#8f382b' stroke={brass} strokeWidth='2'/>
+    <g transform={`rotate(${2*wind} -18 -36)`}>
+      <path d={`M-13 -92 Q-43 ${-100+wind*5} -68 -78 T-115 ${-65+wind*8} Q-80 -48 -51 -60 L-21 -47Z`} fill='#7e2929' stroke='#c08149' strokeWidth='1.3'/>
+      <path d='M-26 -49 L-16 -85 L2 -99 L18 -88 L6 -67 L-4 -46 L14 -29 L5 -7 L-9 -5 L-6 -25 L-32 -31Z' fill={ink}/>
+      <path d='M1 -105 L-1 -115 Q3 -130 17 -126 L23 -117 L31 -111 L25 -108 L24 -97 L13 -94Z' fill={ink}/><path d='M-4 -115 Q3 -139 19 -129 L27 -116Z' fill={ink} stroke={brass} strokeWidth='1.4'/>
+      <path d='M3 -85 L21 -65 L49 -72' fill='none' stroke={ink} strokeWidth='10' strokeLinecap='round'/><path d='M48 -72 Q78 -46 127 -60 M48 -72 Q85 -36 128 -57' fill='none' stroke='#c79b66' strokeWidth='1.4'/>
+      <path d='M-23 -70 L-3 -82 M-24 -64 L-6 -74 M-25 -58 L-9 -66' stroke='#b48953' strokeWidth='2'/>
+    </g><circle cx='109' cy='-81' r='1.8' fill={ivory}/>
+  </g>;
 };
 
-const Scene_scene_08: React.FC<CustomSceneProps> = ({scene, idx, beats}) => {
-  const {f, p, pulse} = useMotion(scene, beats);
-  const codeReveal = ease(ramp(p, 0.08, 0.54));
-  const dispatch = ramp(p, 0, 0.45);
-  const codeLines: {text: string; color: string}[] = [
-    {text: 'const frame = useCurrentFrame();', color: C.ice},
-    {text: 'const t = frame / duration;', color: C.muted},
-    {text: 'return <svg viewBox="0 0 1080 1920">', color: C.gold},
-    {text: '  <path d={curve(t)} />', color: C.ice},
-    {text: '  <g transform={pose(t)} />', color: C.ice},
-    {text: '</svg>;', color: C.gold},
-  ];
-  const previews: {x: number; label: string; sub: string; start: number; color: string}[] = [
-    {x: 90, label: 'SVG 曲线', sub: 'PATH / DRAW', start: 0.23, color: C.ice},
-    {x: 360, label: 'UI 动画', sub: 'STATE / FLOW', start: 0.4, color: C.gold},
-    {x: 630, label: '粒子动效', sub: 'FIELD / MOVE', start: 0.57, color: '#A9C8FF'},
-  ];
-  return (
-    <AbsoluteFill style={{backgroundColor: C.bg, fontFamily: FONT_SANS}}>
-      <svg width="1080" height="1920" viewBox="0 0 1080 1920" role="img" aria-label="按批次调用模型逐镜手写动画代码机制示意">
-        <defs>
-          <radialGradient id={`s08-bg-${idx}`} cx="36%" cy="46%" r="69%"><stop offset="0" stopColor="#15213E"/><stop offset="0.6" stopColor="#080D18"/><stop offset="1" stopColor={C.bg}/></radialGradient>
-          <linearGradient id={`s08-code-${idx}`} x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#182D4B"/><stop offset="1" stopColor="#0B101B"/></linearGradient>
-          <linearGradient id={`s08-beam-${idx}`} x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor={C.ice} stopOpacity="0.05"/><stop offset="0.5" stopColor={C.ice} stopOpacity="0.55"/><stop offset="1" stopColor={C.gold} stopOpacity="0.05"/></linearGradient>
-          <clipPath id={`s08-codeclip-${idx}`}><rect x="119" y="627" width={722 * codeReveal} height="208"/></clipPath>
-          <filter id={`s08-glow-${idx}`} x="-80%" y="-80%" width="260%" height="260%"><feGaussianBlur stdDeviation="5"/></filter>
-        </defs>
-        <rect width="1080" height="1920" fill={`url(#s08-bg-${idx})`}/>
-        <SpaceField f={f} variant={8}/>
-        <g>
-          <text x="90" y="258" fill={C.gold} fontFamily={FONT_MONO} fontSize="22" letterSpacing="3">BATCH PROMPTS → SCENE CODE</text>
-          <text x="85" y="345" fill={C.white} fontSize="67" fontWeight="900">逐镜手写，</text>
-          <text x="85" y="426" fill={C.white} fontSize="67" fontWeight="900">不是<tspan fill={C.gold}>套壳模板</tspan></text>
-        </g>
-        <g transform={`translate(${8 * Math.sin(p * 1.4)} ${-p * 8})`}>
-          <g transform="translate(90 478)">
-            <text x="0" y="0" fill={C.muted} fontSize="23">按批次调用大模型</text>
-            {indices(3).map((i: number) => {
-              const u = ease(ramp(dispatch, i * 0.15, 0.5 + i * 0.15));
-              const x = 290 + i * 145;
-              return <g key={i} transform={`translate(${x} ${-26 + Math.sin(f * 0.065 + i) * 3 - (1 - u) * 24})`} opacity={0.4 + u * 0.6}>
-                <path d="M 0 0 H 105 L 125 20 V 57 H 0 Z" fill="#10223C" stroke={i === 1 ? C.gold : C.ice} strokeOpacity="0.7"/>
-                <path d="M 105 0 V 20 H 125" fill="none" stroke={C.muted}/>
-                <text x="13" y="37" fill={i === 1 ? C.gold : C.ice} fontFamily={FONT_MONO} fontSize="17">{`0${7 + i}.tsx`}</text>
-              </g>;
-            })}
-            <path d="M 322 42 V 73 M 467 42 V 73 M 612 42 V 73" stroke={C.ice} strokeWidth="2" strokeDasharray="4 5" strokeDashoffset={-f * 2} opacity="0.55"/>
-          </g>
-          <g transform={`translate(90 ${578 + (1 - codeReveal) * 10})`}>
-            <rect width="780" height="283" rx="17" fill={`url(#s08-code-${idx})`} stroke={C.ice} strokeOpacity="0.5"/>
-            <path d="M 0 47 H 780" stroke={C.ice} strokeOpacity="0.18"/>
-            <circle cx="25" cy="24" r="4" fill={C.ice}/><circle cx="42" cy="24" r="4" fill={C.gold}/><circle cx="59" cy="24" r="4" fill={C.muted}/>
-            <text x="90" y="31" fill={C.white} fontFamily={FONT_MONO} fontSize="20">SCENE AUTHORING</text>
-            <text x="755" y="31" textAnchor="end" fill={C.muted} fontSize="19">代码仅为机制示意</text>
-          </g>
-          <g clipPath={`url(#s08-codeclip-${idx})`}>
-            {codeLines.map((line: {text: string; color: string}, i: number) => (
-              <g key={i}>
-                <text x="119" y={659 + i * 32} fill="#526580" fontFamily={FONT_MONO} fontSize="18">{String(i + 1).padStart(2, '0')}</text>
-                <text x="162" y={659 + i * 32} fill={line.color} fontFamily={FONT_MONO} fontSize="21" xmlSpace="preserve">{line.text}</text>
-              </g>
-            ))}
-          </g>
-          <rect x={128 + codeReveal * 704} y={632 + Math.floor((f / 9) % 6) * 32} width="5" height="25" fill={C.gold} opacity={0.55 + 0.45 * Math.sin(f * 0.3) ** 2}/>
-          <path d="M 480 865 V 930 M 210 1003 V 930 H 750 V 1003 M 480 930 V 1003" fill="none" stroke={C.ice} strokeWidth="2" strokeOpacity="0.35"/>
-          <path d="M 480 865 V 930 M 210 1003 V 930 H 750 V 1003 M 480 930 V 1003" fill="none" stroke={C.gold} strokeWidth="3" pathLength="1" strokeDasharray="0.09 0.91" strokeDashoffset={-f / 42}/>
-          <circle cx="480" cy="930" r={9 + pulse * 3} fill={C.gold}/>
-          {indices(21).map((i: number) => {
-            const u = ((f * 0.013 + i / 21) % 1);
-            const branch = i % 3;
-            const targetX = 210 + branch * 270;
-            const x = 480 + (targetX - 480) * ease(u);
-            const y = 860 + 143 * u;
-            return <rect key={i} x={x} y={y} width={i % 4 === 0 ? 10 : 4} height="3" rx="1" fill={branch === 1 ? C.gold : C.ice} opacity={Math.sin(u * Math.PI) * ramp(p, 0.12, 0.3) * 0.8}/>;
-          })}
-          {previews.map((preview: {x: number; label: string; sub: string; start: number; color: string}, i: number) => {
-            const a = ease(ramp(p, preview.start, preview.start + 0.2));
-            return <g key={preview.label} transform={`translate(${preview.x} ${1015 + (1 - a) * 24})`} opacity={0.22 + a * 0.78}>
-              <path d="M 0 18 L 18 0 H 240 V 235 H 0 Z" fill="#0D1828" stroke={preview.color} strokeOpacity={0.25 + a * 0.65} strokeWidth="2"/>
-              <text x="18" y="34" fill={preview.color} fontFamily={FONT_MONO} fontSize="16">{preview.sub}</text>
-              {i === 0 && <g>
-                <path d="M 21 151 C 58 32 106 204 145 98 S 198 71 220 106" fill="none" stroke={C.ice} strokeWidth="4" pathLength="1" strokeDasharray="1" strokeDashoffset={1 - a}/>
-                <path d="M 21 151 L 76 73 L 145 98 L 199 66 L 220 106" fill="none" stroke={C.ice} strokeOpacity="0.25" strokeDasharray="3 5"/>
-                <circle cx={21 + ((f * 1.7) % 198)} cy={120 + Math.sin(f * 0.09) * 22} r="6" fill={C.gold}/>
-                <circle cx="76" cy="73" r="4" fill={C.ice}/><circle cx="145" cy="98" r="4" fill={C.ice}/>
-              </g>}
-              {i === 1 && <g transform={`translate(28 ${63 + Math.sin(f * 0.08) * 4})`}>
-                <rect width="184" height="105" rx="10" fill="#182D42" stroke={C.gold} strokeOpacity="0.65"/>
-                <rect x="14" y="15" width="28" height="28" rx="6" fill={C.gold}/>
-                <path d="M 55 24 H 165 M 55 37 H 130" stroke={C.white} strokeOpacity="0.7" strokeWidth="4"/>
-                <rect x="14" y="63" width="156" height="12" rx="6" fill="#28384B"/>
-                <rect x="14" y="63" width={30 + ((f * 1.6) % 126)} height="12" rx="6" fill={C.gold}/>
-                <circle cx="162" cy="92" r={3 + pulse * 2} fill={C.gold}/>
-              </g>}
-              {i === 2 && <g>
-                {indices(22).map((j: number) => {
-                  const angle = j * 2.39996 + f * 0.021;
-                  const radius = 14 + ((j * 17 + f * 0.55) % 70);
-                  return <circle key={j} cx={120 + Math.cos(angle) * radius} cy={117 + Math.sin(angle) * radius * 0.72} r={j % 4 === 0 ? 4 : 2} fill={j % 5 === 0 ? C.gold : C.ice} opacity={0.45 + 0.5 * Math.sin(j + f * 0.04) ** 2}/>;
-                })}
-                <circle cx="120" cy="117" r={18 + pulse * 8} fill="none" stroke={C.ice} opacity="0.6"/>
-              </g>}
-              <path d="M 16 187 H 224" stroke={preview.color} strokeOpacity="0.23"/>
-              <text x="120" y="220" textAnchor="middle" fill={C.white} fontSize="25" fontWeight="700">{preview.label}</text>
-              <path d={`M 0 235 H ${240 * a}`} stroke={preview.color} strokeWidth="4"/>
-            </g>;
-          })}
-          <g opacity={ease(ramp(p, 0.56, 0.88))}>
-            <text x="90" y="1330" fill={C.white} fontSize="42" fontWeight="900">内容决定动效</text>
-            <text x="90" y="1380" fill={C.gold} fontSize="29" fontWeight="700">大模型按批次 · 逐镜手写 Remotion TSX</text>
-          </g>
-        </g>
-        <text x="90" y="1432" fill={C.muted} fontFamily={FONT_MONO} fontSize="19">机制示意 · 三类动画独立演绎</text>
-      </svg>
-    </AbsoluteFill>
-  );
+const Scene_scene_09: React.FC<CustomSceneProps> = ({ scene, idx }) => {
+  const f = useCurrentFrame();
+  const t = cap(f / Math.max(1, Number(scene.durationInFrames ?? 8) - 1));
+  const lock = ease(t / 0.58);
+  const flight = Math.min(lock,1);
+  const x = 479 + 48 * flight, y = 858 - 97 * flight;
+  const marks: ActionMark[] = Array.isArray(scene.actionEvents) ? scene.actionEvents : [];
+  const hoof = scene.actionMode === 'cavalry' ? marks.filter((e: ActionMark): boolean => (e.kind === 'hoof' || e.kind === 'hoof_stomp') && e.frame <= f).sort((a: ActionMark,b: ActionMark): number => b.frame-a.frame)[0] : undefined;
+  const age = hoof ? f-hoof.frame : -1;
+  const w = 527-115*lock, h = 420-90*lock;
+  return <AbsoluteFill style={{background:'#24141b'}}><svg style={canvas} viewBox='0 0 1080 1920'>
+    <defs><linearGradient id={`field${idx}`} x2='0' y2='1'><stop stopColor='#321c2a'/><stop offset='.43' stopColor='#ae4232'/><stop offset='.65' stopColor='#744037'/><stop offset='1' stopColor='#120f16'/></linearGradient></defs>
+    <rect width='1080' height='1920' fill={`url(#field${idx})`}/><circle cx='684' cy='612' r='304' fill='#e5a254'/><circle cx='684' cy='612' r='319' stroke='#dea26a' fill='none' strokeWidth='2'/>
+    <path d='M0 740 L143 682 L240 704 L415 622 L547 702 L706 656 L810 669 L962 588 L1080 627 V1130 H0Z' fill='#674351'/><path d='M0 838 L245 756 L402 797 L670 712 L854 755 L1080 686 V1130 H0Z' fill='#442e39'/>
+    <g transform={`translate(${-f*5} 0)`}>{seq(13).map((i: number): React.ReactElement => <path key={i} d={`M${i*102} 863 v-95 l52 ${13+Math.sin(f/5+i)*5} -52 14`} fill='#36232c' stroke='#36232c' strokeWidth='4'/>)}</g>
+    <path d='M-50 1111 L1130 977 L1130 1000 L-50 1141Z M-50 1196 L1130 1011 L1130 1023 L-50 1234Z' fill='#a67648'/>
+    {age>=0 && age<7 && <g fill='#c28c61' opacity={.46*(1-age/7)}>{seq(9).map((i: number): React.ReactElement => <ellipse key={i} cx={655-i*7-age*(2+i*.6)} cy={1069-age*(i%4+1)} rx={5+i+age*1.4} ry={2+age*.7}/>)}</g>}
+    <g transform={`translate(${x} ${y}) scale(2.48)`}><Courser phase={flight*1.8} reach={1-flight}/></g>
+    <g transform='translate(524 712)' fill='none' stroke={ivory} strokeWidth='8'>{seq(4).map((i: number): React.ReactElement => <path key={i} transform={`scale(${i%2===0?1:-1} ${i<2?1:-1})`} d={`M${-w} ${-h+74} v-74 h74`}/>)}</g>
+    <text x='60' y='238' fill={ivory} fontFamily={FONT_SERIF} fontWeight='bold' fontSize='94'>截帧</text><text x='62' y='1322' fill={ivory} fontFamily={FONT_MONO} fontSize='39'>CDP WebSocket<tspan dx='24' fill={brass} fontFamily={FONT_SANS}>逐帧抓取</tspan></text>
+  </svg></AbsoluteFill>;
 };
 
-const Scene_scene_09: React.FC<CustomSceneProps> = ({scene, idx, beats}) => {
-  const {f, p, pulse} = useMotion(scene, beats);
-  const enter = ease(ramp(p, 0, 0.18));
-  const stream = ease(ramp(p, 0.16, 0.4));
-  const cache = ease(ramp(p, 0.37, 0.77));
-  const output = ease(ramp(p, 0.67, 0.94));
-  const frameLabel = String(Math.floor(f)).padStart(3, '0');
-  const pan = -10 + p * 18;
-  const layers: {name: string; y: number; color: string}[] = [
-    {name: 'HTML5', y: 635, color: C.ice},
-    {name: 'GSAP', y: 695, color: C.gold},
-    {name: 'Canvas', y: 755, color: '#A9C8FF'},
-  ];
-  return (
-    <AbsoluteFill style={{backgroundColor: C.bg, fontFamily: FONT_SANS}}>
-      <svg width="1080" height="1920" viewBox="0 0 1080 1920" role="img" aria-label="Chromium CDP逐帧抓取并进入分段缓存的架构示意">
-        <defs>
-          <radialGradient id={`s09-bg-${idx}`} cx="58%" cy="39%" r="70%"><stop offset="0" stopColor="#102A40"/><stop offset="0.63" stopColor="#080F1B"/><stop offset="1" stopColor={C.bg}/></radialGradient>
-          <linearGradient id={`s09-layer-${idx}`} x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#173B5C"/><stop offset="1" stopColor="#0C1728"/></linearGradient>
-          <linearGradient id={`s09-pipe-${idx}`} x1="0" y1="0" x2="1" y2="0"><stop offset="0" stopColor={C.ice}/><stop offset="0.65" stopColor={C.blue}/><stop offset="1" stopColor={C.gold}/></linearGradient>
-          <filter id={`s09-glow-${idx}`} x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="6"/></filter>
-          <clipPath id={`s09-browser-${idx}`}><rect x="110" y="563" width="740" height="291" rx="12"/></clipPath>
-        </defs>
-        <rect width="1080" height="1920" fill={`url(#s09-bg-${idx})`}/>
-        <SpaceField f={f} variant={9}/>
-        <text x="90" y="258" fill={C.ice} fontFamily={FONT_MONO} fontSize="22" letterSpacing="3">BROWSER / FRAME PIPELINE</text>
-        <text x="85" y="345" fill={C.white} fontSize="65" fontWeight="900">浏览器引擎，</text>
-        <text x="85" y="427" fill={C.white} fontSize="65" fontWeight="900">同样<tspan fill={C.ice}>逐帧可控</tspan></text>
-        <g transform={`translate(${pan} ${-(p * 9)})`}>
-          <g opacity={enter} transform={`translate(0 ${(1 - enter) * 25})`}>
-            <rect x="100" y="490" width="760" height="375" rx="20" fill="#0A1423" stroke={C.ice} strokeOpacity="0.58" strokeWidth="2"/>
-            <path d="M 100 548 H 860" stroke={C.ice} strokeOpacity="0.25"/>
-            <circle cx="129" cy="519" r="5" fill={C.ice}/><circle cx="147" cy="519" r="5" fill={C.gold}/><circle cx="165" cy="519" r="5" fill={C.muted}/>
-            <text x="193" y="527" fill={C.white} fontFamily={FONT_MONO} fontSize="24" fontWeight="700">Chromium</text>
-            <text x="834" y="525" textAnchor="end" fill={C.ice} fontFamily={FONT_MONO} fontSize="20">FRAME {frameLabel}</text>
-            <g clipPath={`url(#s09-browser-${idx})`}>
-              <ellipse cx="476" cy="812" rx="270" ry="28" fill={C.blue} opacity="0.1"/>
-              {layers.map((layer: {name: string; y: number; color: string}, i: number) => {
-                const shift = Math.sin(f * 0.052 + i * 0.7) * 6;
-                return <g key={layer.name} transform={`translate(${shift} ${Math.sin(f * 0.045 + i) * 3})`}>
-                  <path d={`M 183 ${layer.y} L 600 ${layer.y - 63} L 767 ${layer.y - 8} L 349 ${layer.y + 56} Z`} fill={`url(#s09-layer-${idx})`} stroke={layer.color} strokeOpacity="0.7" strokeWidth="2"/>
-                  <path d={`M 183 ${layer.y} V ${layer.y + 10} L 349 ${layer.y + 66} L 767 ${layer.y + 2} V ${layer.y - 8}`} fill="#0C1A2B" stroke={layer.color} strokeOpacity="0.25"/>
-                  <text x="252" y={layer.y + 9} fill={layer.color} fontFamily={FONT_MONO} fontSize="24" fontWeight="700" transform={`rotate(18 252 ${layer.y + 9})`}>{layer.name}</text>
-                  {indices(5).map((j: number) => {
-                    const t = ((f * 0.012 + j * 0.2) % 1);
-                    const x = 395 + t * 258;
-                    const y = layer.y + 6 - t * 39;
-                    return <path key={j} d={`M ${x} ${y} l 25 -4 l 16 6 l -25 4 Z`} fill={layer.color} opacity={0.18 + Math.sin(t * Math.PI) * 0.7}/>;
-                  })}
-                </g>;
-              })}
-              <path d={`M 130 ${570 + (f * 2.5) % 265} H 830`} stroke={C.ice} strokeWidth="2" opacity="0.22"/>
-            </g>
-          </g>
-          <g opacity={stream}>
-            <path d="M 480 866 V 914 H 808 V 1061 H 187 V 1116" fill="none" stroke={C.ice} strokeOpacity="0.09" strokeWidth="26"/>
-            <path d="M 480 866 V 914 H 808 V 1061 H 187 V 1116" fill="none" stroke={`url(#s09-pipe-${idx})`} strokeWidth="3" pathLength="1" strokeDasharray="1" strokeDashoffset={1 - stream}/>
-            <path d="M 480 866 V 914 H 808 V 1061 H 187 V 1116" fill="none" stroke={C.ice} strokeWidth="6" pathLength="1" strokeDasharray="0.035 0.965" strokeDashoffset={-f / 65} opacity="0.65" filter={`url(#s09-glow-${idx})`}/>
-            <text x="110" y="964" fill={C.ice} fontFamily={FONT_MONO} fontSize="31" fontWeight="800">CDP WebSocket</text>
-            <text x="110" y="1006" fill={C.white} fontSize="28" fontWeight="700">逐帧抓取</text>
-            <path d="M 110 1021 H 273" stroke={C.gold} strokeWidth="3"/>
-            {indices(5).map((i: number) => {
-              const u = ((f * 0.012 + i * 0.2) % 1);
-              let x: number;
-              let y: number;
-              if (u < 0.38) {
-                x = 480 + u / 0.38 * 328;
-                y = 914;
-              } else if (u < 0.55) {
-                x = 808;
-                y = 914 + (u - 0.38) / 0.17 * 147;
-              } else {
-                x = 808 - (u - 0.55) / 0.45 * 621;
-                y = 1061;
-              }
-              return <g key={i} transform={`translate(${x} ${y})`}>
-                <rect x="-25" y="-18" width="50" height="36" rx="5" fill="#112C4C" stroke={i % 2 === 0 ? C.ice : C.gold} strokeWidth="2"/>
-                <path d="M -16 -8 H 16 M -16 0 H 5 M -16 8 H 12" stroke={C.ice} strokeOpacity="0.7" strokeWidth="2"/>
-              </g>;
-            })}
-          </g>
-          <g>
-            <text x="110" y="1123" fill={C.white} fontSize="31" fontWeight="800">分段缓存</text>
-            <text x="848" y="1121" textAnchor="end" fill={C.muted} fontFamily={FONT_MONO} fontSize="19">SEGMENT QUEUE</text>
-            {indices(3).map((i: number) => {
-              const x = 110 + i * 255;
-              const active = ease(ramp(cache, i * 0.19, 0.52 + i * 0.2));
-              return <g key={i} transform={`translate(${x} 1152)`}>
-                <rect width="228" height="119" rx="11" fill="#101E31" stroke={i === 2 ? C.gold : C.ice} strokeOpacity={0.2 + active * 0.5} strokeWidth="2"/>
-                <text x="15" y="29" fill={C.muted} fontFamily={FONT_MONO} fontSize="18">SEG / 0{i + 1}</text>
-                {indices(6).map((j: number) => {
-                  const fill = clamp(active * 7 - j);
-                  return <g key={j}>
-                    <rect x={15 + j * 33} y="47" width="26" height="44" rx="3" fill="#162B45" stroke={C.ice} strokeOpacity="0.15"/>
-                    <rect x={15 + j * 33} y={91 - 44 * fill} width="26" height={44 * fill} rx="3" fill={i === 2 ? C.gold : C.ice} opacity={0.58 + pulse * 0.2}/>
-                  </g>;
-                })}
-                <path d={`M 15 106 H ${15 + active * 198}`} stroke={i === 2 ? C.gold : C.ice} strokeWidth="3"/>
-              </g>;
-            })}
-            <path d="M 224 1273 V 1293 H 734 V 1273 M 480 1293 V 1310" fill="none" stroke={C.ice} strokeOpacity={0.2 + cache * 0.6} strokeWidth="2"/>
-          </g>
-          <g opacity={output} transform={`translate(0 ${(1 - output) * 15})`}>
-            <path d="M 238 1314 H 722 L 744 1336 V 1390 H 216 V 1336 Z" fill="#132C46" stroke={C.ice} strokeWidth="2"/>
-            <rect x="239" y="1333" width="38" height="38" rx="6" fill={C.ice} fillOpacity="0.13"/>
-            <path d="M 253 1343 L 253 1362 L 268 1352 Z" fill={C.ice}/>
-            <text x="308" y="1363" fill={C.white} fontSize="34" fontWeight="800">合成视频输出</text>
-            <circle cx="706" cy="1352" r={5 + pulse * 2} fill={C.gold}/>
-          </g>
-        </g>
-        <text x="90" y="1432" fill={C.muted} fontFamily={FONT_MONO} fontSize="19">架构示意 · 非实测监控 · 不代表并发与缓存规模</text>
-      </svg>
-    </AbsoluteFill>
-  );
+const Scene_scene_10: React.FC<CustomSceneProps> = ({ scene, idx }) => {
+  const f = useCurrentFrame(), t = cap(f/Math.max(1,Number(scene.durationInFrames ?? 8)-1));
+  const slide = ease(t/.78), lid = ease((t-.57)/.43);
+  return <AbsoluteFill style={{background:'#261e20'}}><svg style={canvas} viewBox='0 0 1080 1920'>
+    <defs><linearGradient id={`wood${idx}`} x2='1' y2='.2'><stop stopColor='#382029'/><stop offset='.54' stopColor='#7e4733'/><stop offset='1' stopColor='#392429'/></linearGradient></defs>
+    <path d='M0 0 H1080 V342 L0 883Z' fill='#946044'/><path d='M0 0 H810 L0 455Z' fill='#b67c4f'/><path d='M0 897 L1080 427 V467 L0 939Z' fill='#443039'/>
+    <g transform={`translate(${342+74*t} ${539+58*ease(t)}) scale(2.22)`}><Courser phase={1.8+t*1.6} reach={ease(t)}/></g>
+    <path d='M0 882 L1080 662 V709 L0 937Z' fill='#17161c'/><path d='M0 884 L1080 664' stroke={brass} strokeWidth='3'/>
+    <text x='62' y='230' fontFamily={FONT_SERIF} fontSize='94' fontWeight='bold' fill={ivory}>落栈</text>
+    <g transform='translate(0 35)'><path d='M393 1064 L855 937 L1052 1012 L581 1153Z' fill='#110f15' stroke='#b48654' strokeWidth='5'/>
+    {seq(4).map((i: number): React.ReactElement => { const s=ease((slide-i*.04)/.88); return <g key={i} transform={`translate(${77+i*76+s*(630-i*67)} ${927-i*18+s*(127+i*13)}) skewY(-12) scale(.78 .48)`}><rect x='-129' y='-110' width='270' height='192' fill='#a8764d' stroke='#f2c97f' strokeWidth='6'/><g transform='translate(2 5) scale(.72)'><Courser phase={i*.6} reach={i/3}/></g></g>; })}
+    <path d='M393 1064 L581 1143 L1052 1012 V1156 L578 1300 L393 1214Z' fill={`url(#wood${idx})`} stroke='#a77c4e' strokeWidth='4'/><path d='M579 1144 V1298 M629 1132 V1282 M964 1036 V1183' stroke='#bd9157' strokeWidth='15'/>
+    <g transform={`translate(855 937) skewY(-15) scale(1 ${.12+lid*.88})`}><path d='M-462 3 H0 L197 128 H-266Z' fill='#956243' stroke='#e5bb76' strokeWidth='6'/><path d='M-400 20 H-21 M-365 44 H16 M-335 71 H58' stroke='#613e32' strokeWidth='4'/></g></g>
+    <text x='62' y='1370' fill={brass} fontFamily={FONT_SANS} fontWeight='bold' fontSize='52'>分段缓存</text>
+  </svg></AbsoluteFill>;
+};
+
+const Scene_scene_11: React.FC<CustomSceneProps> = ({ scene, idx }) => {
+  const f=useCurrentFrame();
+  const src: string=scene.publicAssetFiles?.[0] ?? 'assets/edited/image-ui-04-studio-settings-b1ef-edited.png';
+  const lift=ease(f/26), sway=Math.sin(f*.095), wave=seq(191).map((i: number): string => {const q=i/190;return `${i===0?'M':'L'}${30+q*729} ${1084+Math.sin(q*39-f*.16)*Math.sin(q*Math.PI)**2*(19+25*lift)*(1+.45*Math.cos(q*11))}`;}).join(' ');
+  const iw=1008, ih=iw*1840/2880, left=36, top=196;
+  const tabY=top+.597*ih, tabX=left+.258*iw;
+  return <AbsoluteFill style={{background:'linear-gradient(163deg,#42292c,#24191f 62%,#141319)'}}>
+    <div style={{position:'absolute',left,top:140,width:iw,display:'flex',flexDirection:'column',boxShadow:'0 18px 60px #100d11'}}><div style={{height:56,boxSizing:'border-box',paddingRight:200,display:'flex',alignItems:'center',gap:22,borderBottom:'2px solid #b98955',color:ivory,fontFamily:FONT_SANS,fontSize:31}}><span style={{color:brass,fontFamily:FONT_MONO}}>11</span>定调 · 导演声画设置</div><Img src={staticFile(src)} style={{width:iw,height:ih,objectFit:'contain',display:'block'}}/></div>
+    <svg style={canvas} viewBox='0 0 1080 1920'><defs><linearGradient id={`drum${idx}`}><stop stopColor='#552a29'/><stop offset='.54' stopColor='#a05637'/><stop offset='1' stopColor='#381e25'/></linearGradient></defs>
+      <path d={`M${tabX-60} ${tabY+13} H28 V1056 Q28 1084 47 1084`} fill='none' stroke={brass} strokeWidth='2.5' pathLength='1' strokeDasharray='1' strokeDashoffset={1-ease((f+3)/13)}/><path d={`M${tabX-60} ${tabY+13} h120`} stroke={brass} strokeWidth='3'/>
+      <circle cx='865' cy='1052' r='152' fill='#b87c4d'/><path d='M687 1174 Q787 1155 841 1166 T1080 1119 V1218 H687Z' fill='#704753'/>
+      <g transform={`translate(915 ${1060+sway*2})`} fill={ink}><path d='M-28 -28 Q-64 -11 -62 41 L-83 143 L15 142 L-3 43 L-1 -14Z'/><path d='M-34 -33 L-40 -48 Q-53 -67 -34 -81 Q-13 -91 -4 -70 L-2 -57 L4 -52 L-4 -47 L-5 -32Z'/><circle cx='-24' cy='-87' r='11'/><path d='M-47 -7 L-80 -28 L-105 -17' fill='none' stroke={ink} strokeWidth='17' strokeLinecap='round' transform={`rotate(${lift*26} -47 -7)`}/><g transform={`rotate(${lift*26} -47 -7)`}><path d='M-105 -17 L-142 -60' stroke='#311e20' strokeWidth='7'/><circle cx='-143' cy='-62' r='9'/></g><path d='M-44 17 L-78 30 L-106 20' fill='none' stroke={ink} strokeWidth='13' strokeLinecap='round'/></g>
+      <path d='M714 1084 Q705 1130 733 1165 Q776 1192 819 1164 Q840 1128 831 1083Z' fill={`url(#drum${idx})`} stroke='#e3b471' strokeWidth='3'/><ellipse cx='773' cy='1084' rx='59' ry={13+sway*1.3} fill='#d8b47b' stroke='#50372c' strokeWidth='4'/><path d='M733 1168 L718 1207 M817 1167 L832 1207' stroke='#9f7750' strokeWidth='8'/>
+      <path d={wave} fill='none' stroke='#ffd480' strokeWidth='4' pathLength='1' strokeDasharray='1' strokeDashoffset={1-ease((f-5)/18)}/>
+      <text x='56' y='1280' fill={ivory} fontFamily={FONT_SERIF} fontWeight='bold' fontSize='68'><tspan fill={brass} fontFamily={FONT_MONO}>48 kHz</tspan><tspan dx='27'>代码作曲</tspan></text><text x='59' y='1350' fill='#e1c8ac' fontFamily={FONT_SANS} fontSize='35'>上传音乐解析节拍 · TTS 氛围音景</text>
+    </svg></AbsoluteFill>;
+};
+
+const Scene_scene_12: React.FC<CustomSceneProps> = ({scene,idx}) => {
+  const f=useCurrentFrame(), t=cap(f/Math.max(1,Number(scene.durationInFrames ?? 61)-1));
+  const walk=t*Math.PI*4, x=272+502*t, split=610-258*ease(t), breeze=Math.sin(3.2*t*Math.PI);
+  const foot=(phase: number,far: boolean): React.ReactElement=> <g transform={`rotate(${18*Math.sin(phase)} 0 -8)`} fill={far?'#453035':ink}><path d='M-22 -28 L16 -26 L12 65 L-12 70Z'/><g transform={`rotate(${-18*Math.max(0,Math.cos(phase))} 0 64)`}><path d='M-12 59 L13 60 L9 139 L31 148 L30 157 L-15 157Z'/></g></g>;
+  return <AbsoluteFill style={{background:'#221c24'}}><svg style={canvas} viewBox='0 0 1080 1920'>
+    <defs><pattern id={`matte${idx}`} width='84' height='84' patternUnits='userSpaceOnUse'><rect width='84' height='84' fill='#645451'/><path d='M0 0h42v42H0z M42 42h42v42H42z' fill='#847067'/></pattern><linearGradient id={`gate${idx}`} x2='0' y2='1'><stop stopColor='#795052'/><stop offset='.58' stopColor='#cf8755'/><stop offset='1' stopColor='#332733'/></linearGradient><clipPath id={`city${idx}`}><rect x={split} width={1080-split} height='1380'/></clipPath></defs>
+    <rect width='1080' height='1380' fill={`url(#matte${idx})`}/><g clipPath={`url(#city${idx})`}><rect width='1080' height='1380' fill={`url(#gate${idx})`}/><circle cx={839-23*t} cy='628' r='210' fill='#e4b574'/><g transform={`translate(${-123*t} 0)`} fill='#e7bd91'><path d='M322 542 Q420 539 449 525 L531 525 L560 536 L773 540 L668 548Z M667 675 L762 664 L875 666 L922 656 L1052 662 L1197 673Z'/></g>
+    <path d='M0 960 L236 864 L387 894 L544 808 L660 859 L822 791 L1008 843 L1080 810 V1240 H0Z' fill='#73525a'/><g transform={`translate(${-48*t} 0)`}><path d='M421 895 H1160 V1238 H989 V1038 Q911 898 829 1038 V1238 H421Z' fill='#54383c'/><path d='M405 887 H1160 V908 H405Z M708 808 H1101 V835 H708Z' fill='#392b32'/><path d='M754 827 H1061 V887 H754Z' fill='#62423d'/><path d='M690 814 Q780 793 830 740 H986 Q1022 789 1126 808 L1101 820 H708Z' fill='#382832'/>{seq(6).map((i:number): React.ReactElement=><rect key={i} x={779+i*50} y='839' width='18' height='40' fill='#352930'/>)}</g></g>
+    <path d={`M${split} 304 V1230`} stroke='#f0cb91' strokeWidth='2' opacity='.75'/><path d='M0 1240 Q328 1207 617 1231 T1080 1206 V1380 H0Z' fill='#362b32'/>
+    <g transform={`translate(${x} ${1070+4*Math.cos(2*walk)})`}>
+      <ellipse cx='4' cy='161' rx='94' ry='9' fill='#251e24' opacity='.52'/>{foot(walk+Math.PI,true)}{foot(walk,false)}
+      <g transform={`rotate(${1.5*Math.sin(walk)} 0 -50)`}><path d='M19 -359 L35 -483 L45 -503 L49 -482 L28 -355 L-19 106 L-26 105Z' fill='#33272b' stroke={brass} strokeWidth='3'/>
+      <path d={`M39 -472 Q-24 ${-486+12*breeze} -86 -461 T-225 ${-445+18*breeze} L-205 ${-421+15*breeze} L-236 ${-389+15*breeze} Q-175 -414 -130 -394 T30 -382Z`} fill='#8f3530' stroke='#dfaf69' strokeWidth='3'/><path d={`M24 -452 Q-22 -462 -67 -446 T-164 ${-431+10*breeze}`} fill='none' stroke={brass} strokeWidth='3'/>
+      {seq(9).map((i:number): React.ReactElement=><path key={i} d={`M${25-i*16} ${-381-5*Math.sin(i)} q${-9-4*breeze} 16 ${-12-9*breeze} ${31+9*Math.sin(f*.13+i)}`} fill='none' stroke={i%2?brass:'#8e4434'} strokeWidth='4'/>)}
+      <path d={`M-34 -234 Q-64 -209 -78 -151 Q-101 -74 ${-135-12*breeze} -51 L-84 -58 L-103 -21 Q-40 -41 -12 -91Z`} fill='#582c32'/><path d='M-31 -237 Q-69 -217 -66 -170 L-49 -105 L-67 8 L-40 4 L-22 26 L5 9 L36 21 L18 -99 L21 -196 L6 -227Z' fill={ink}/><path d='M-55 -202 Q-39 -220 -11 -219 L-16 -201 Q-36 -196 -58 -183Z' fill='#71423c' stroke={brass} strokeWidth='2'/><path d='M-48 -116 L18 -125' stroke='#bd9159' strokeWidth='9'/>
+      <path d='M-33 -235 L-41 -265 Q-52 -294 -27 -309 Q-4 -319 10 -296 L12 -280 L21 -267 L12 -263 L9 -247 L-1 -244 L-2 -228Z' fill={ink}/><path d='M-44 -282 Q-54 -314 -26 -325 Q-2 -328 9 -298 L16 -289Z' fill={ink} stroke='#d2a264' strokeWidth='2'/><path d={`M-36 -308 Q-68 -334 -87 ${-303-9*breeze} Q-105 -279 -130 ${-279+11*breeze} Q-90 -265 -69 -287 Q-50 -300 -37 -292Z`} fill={ink}/><path d='M-16 -200 L4 -173 L17 -207 M-29 -170 L-4 -141 L10 -153' fill='none' stroke={ink} strokeWidth='17' strokeLinecap='round'/></g>
+    </g><text x='60' y='237' fontFamily={FONT_SERIF} fontSize='94' fontWeight='bold' fill={ivory} style={engraving}>留影</text><path d='M61 1321 H118' stroke={brass} strokeWidth='4'/><text x='143' y='1338' fontFamily={FONT_SANS} fontSize='49' fill={ivory}>Alpha 通道<tspan dx='20' fill={brass} fontFamily={FONT_MONO}>· WebM</tspan></text>
+  </svg></AbsoluteFill>;
 };
 
 export interface CustomSceneProps { scene: any; idx: number; total: number; beats: any[]; }
 export const BATCH_03_SCENES: Record<string, React.FC<CustomSceneProps>> = {
-  'scene-07': Scene_scene_07,
-  'scene-08': Scene_scene_08,
-  'scene-09': Scene_scene_09
+  'scene-09': Scene_scene_09,
+  'scene-10': Scene_scene_10,
+  'scene-11': Scene_scene_11,
+  'scene-12': Scene_scene_12
 };

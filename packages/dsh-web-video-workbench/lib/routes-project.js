@@ -27,7 +27,7 @@
  *   POST /api/video-workbench/project/refine             { projectDir, instruction, sceneId?, sceneIds?, timeRange?, region?,
  *                                                          dryRun?, render?, async? }  (dryRun → mapping preview, no LLM call)
  */
-import { existsSync, statSync } from 'node:fs'
+import { closeSync, existsSync, openSync, readFileSync, readSync, statSync } from 'node:fs'
 import { isAbsolute, resolve } from 'node:path'
 import { readScriptJson } from '../../shared/index.js'
 import { refineAiScene, restoreAiProjectVersion } from '../../dsh-tool-media/ai-coder.js'
@@ -41,6 +41,18 @@ import {
 } from '../../dsh-tool-media/project-history.js'
 import { clearSceneOverrides, listSceneEdits, recordSceneOverrides, setSceneLock, setSceneOverrides } from '../../dsh-tool-media/scene-locks.js'
 import { importStockMedia, searchStockMedia } from '../../dsh-tool-media/stock-media.js'
+import {
+  buildPreviewHtmlCsp,
+  buildSafePreviewTimeline,
+  computePreviewFingerprints,
+  defaultPreviewCapabilityManager,
+  deriveProjectId,
+  instrumentPreviewHtml,
+  PREVIEW_SECURITY_HEADERS,
+  PreviewSecurityError,
+  redactPreviewTicket,
+  resolveSafePreviewAssetPath,
+} from './preview-capability.js'
 
 const P = '/api/video-workbench/project'
 
@@ -64,10 +76,39 @@ export const PROJECT_ROUTES = Object.freeze([
   { path: `${P}/scene-overrides/batch`, methods: ['POST'] },
 ])
 
+export const PREVIEW_ROUTES = Object.freeze([
+  { path: `${P}/preview/session`, methods: ['POST'] },
+  { path: `${P}/preview/revoke`, methods: ['POST'] },
+  { path: `${P}/preview/html`, methods: ['GET'] },
+  { path: `${P}/preview/asset`, methods: ['GET'] },
+  { path: `${P}/preview/timeline`, methods: ['GET'] },
+])
+
 const METHODS_BY_PATH = new Map(PROJECT_ROUTES.map((r) => [r.path, r.methods]))
+const PREVIEW_METHODS_BY_PATH = new Map(PREVIEW_ROUTES.map((r) => [r.path, r.methods]))
+
+export function isPreviewRoute(pathname) {
+  return PREVIEW_METHODS_BY_PATH.has(pathname)
+}
 
 export function isProjectRoute(pathname) {
-  return METHODS_BY_PATH.has(pathname)
+  return METHODS_BY_PATH.has(pathname) || PREVIEW_METHODS_BY_PATH.has(pathname)
+}
+
+/**
+ * 供宿主/S3 总装显式注册全部受保护预览路由（亦已通过 isProjectRoute/handleProjectApiRequest 自动分发）。
+ */
+export function registerPreviewRoutes(registerFn, fetchHandler = handlePreviewApiRequest) {
+  if (typeof registerFn !== 'function') return PREVIEW_ROUTES
+  for (const r of PREVIEW_ROUTES) {
+    registerFn({
+      path: r.path,
+      methods: r.methods,
+      requestBody: 'buffered',
+      fetch: fetchHandler,
+    })
+  }
+  return PREVIEW_ROUTES
 }
 
 class ProjectRouteError extends Error {
@@ -179,8 +220,234 @@ function parseRegion(v) {
 }
 
 function requireMethod(req, pathname) {
-  const allowed = METHODS_BY_PATH.get(pathname) || []
+  const allowed = METHODS_BY_PATH.get(pathname) || PREVIEW_METHODS_BY_PATH.get(pathname) || []
   if (!allowed.includes(req.method)) throw new ProjectRouteError(`仅支持 ${allowed.join(' / ')}`, 405)
+}
+
+function previewJson(data, status = 200) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: {
+      'Content-Type': 'application/json; charset=utf-8',
+      ...PREVIEW_SECURITY_HEADERS,
+    },
+  })
+}
+
+function extractPreviewTicket(req, url) {
+  const headerTicket = req.headers?.get?.('x-dsh-preview-ticket') || req.headers?.['x-dsh-preview-ticket'] || ''
+  if (typeof headerTicket === 'string' && headerTicket.trim()) return headerTicket.trim()
+  const auth = req.headers?.get?.('authorization') || req.headers?.authorization || ''
+  if (typeof auth === 'string') {
+    const m = /^Bearer\s+(.+)$/i.exec(auth.trim())
+    if (m && m[1]) return m[1].trim()
+  }
+  const qTicket = url.searchParams.get('ticket') || ''
+  return typeof qTicket === 'string' ? qTicket.trim() : ''
+}
+
+function servePreviewFileWithRange(req, filePath, contentType) {
+  const st = statSync(filePath)
+  const total = st.size
+  const rangeHeader = req.headers?.get?.('range') || req.headers?.range || ''
+
+  if (rangeHeader && typeof rangeHeader === 'string') {
+    const match = rangeHeader.match(/bytes=(\d*)-(\d*)/)
+    if (match) {
+      let start = match[1] ? parseInt(match[1], 10) : 0
+      let end = match[2] ? parseInt(match[2], 10) : total - 1
+      if (!match[1] && match[2]) {
+        start = Math.max(0, total - parseInt(match[2], 10))
+        end = total - 1
+      }
+      start = Math.max(0, Math.min(start, Math.max(0, total - 1)))
+      end = Math.max(start, Math.min(end, Math.max(0, total - 1)))
+      const chunkSize = total === 0 ? 0 : end - start + 1
+      const buf = Buffer.alloc(chunkSize)
+      if (chunkSize > 0) {
+        const fd = openSync(filePath, 'r')
+        try {
+          readSync(fd, buf, 0, chunkSize, start)
+        } finally {
+          closeSync(fd)
+        }
+      }
+      return new Response(buf, {
+        status: 206,
+        headers: {
+          'Content-Type': contentType,
+          'Content-Range': `bytes ${start}-${end}/${total}`,
+          'Accept-Ranges': 'bytes',
+          'Content-Length': String(chunkSize),
+          ...PREVIEW_SECURITY_HEADERS,
+        },
+      })
+    }
+  }
+
+  const buf = readFileSync(filePath)
+  return new Response(buf, {
+    status: 200,
+    headers: {
+      'Content-Type': contentType,
+      'Accept-Ranges': 'bytes',
+      'Content-Length': String(total),
+      ...PREVIEW_SECURITY_HEADERS,
+    },
+  })
+}
+
+/**
+ * 受最小权限 previewTicket 保护的预览路由（ADU-P0-01 / ADU-P0-02）。
+ * - 所有响应强制携带 Cache-Control: no-store 与 X-Content-Type-Options: nosniff；
+ * - 绝不放开 Access-Control-Allow-Origin: *；
+ * - 绝不在响应错误或日志中打印完整票据。
+ */
+export async function handlePreviewApiRequest(req, url = new URL(req.url, 'http://localhost'), opts = {}) {
+  const pathname = url.pathname
+  if (!isPreviewRoute(pathname)) return null
+  const q = url.searchParams
+  const manager = opts.previewManager || defaultPreviewCapabilityManager
+  try {
+    requireMethod(req, pathname)
+
+    // 1. POST /api/video-workbench/project/preview/session — 签发最小权限短期 previewTicket 与构建指纹会话
+    if (pathname === `${P}/preview/session`) {
+      const body = await readBody(req)
+      const projectDir = resolveProjectDir(body.projectDir)
+      const { data: script } = readScriptJson(projectDir)
+      const session = manager.createSession({
+        projectDir,
+        script,
+        ...(body.scopes !== undefined ? { scopes: body.scopes } : {}),
+        ...(body.ttlMs !== undefined ? { ttlMs: body.ttlMs } : {}),
+        ...(typeof body.buildId === 'string' && body.buildId.trim() ? { buildId: body.buildId.trim() } : {}),
+        expectedOrigin: typeof body.expectedOrigin === 'string' && body.expectedOrigin.trim() ? body.expectedOrigin.trim() : 'null',
+      })
+      return previewJson({ ok: true, ...session })
+    }
+
+    // 2. POST /api/video-workbench/project/preview/revoke — 切换工程/构建时立即撤销旧预览会话
+    if (pathname === `${P}/preview/revoke`) {
+      const body = await readBody(req)
+      const sid = str(body.previewSessionId, 128)
+      const pid = str(body.projectId, 128)
+      let revoked = 0
+      if (sid) {
+        revoked = manager.revokeSession(sid) ? 1 : 0
+      } else if (pid) {
+        revoked = manager.revokeProjectSessions(pid)
+      } else if (body.projectDir) {
+        const projectDir = resolveProjectDir(body.projectDir)
+        const { data: script } = readScriptJson(projectDir)
+        revoked = manager.revokeProjectSessions(deriveProjectId(projectDir, script))
+      } else {
+        throw new PreviewSecurityError('请提供 previewSessionId、projectId 或 projectDir', 400, 'INVALID_REVOKE_REQUEST')
+      }
+      return previewJson({ ok: true, revoked })
+    }
+
+    // 以下 GET 资源端点强制校验短期 previewTicket
+    const ticket = extractPreviewTicket(req, url)
+    const commonCheck = {
+      requireRegisteredSession: true,
+      expectedProjectId: str(q.get('projectId'), 128),
+      expectedBuildId: str(q.get('buildId'), 128),
+      expectedContentFingerprint: str(q.get('contentFingerprint'), 128),
+      expectedSessionId: str(q.get('previewSessionId'), 128),
+      expectedProjectDir: str(q.get('projectDir'), 1024),
+    }
+
+    // 3. GET /api/video-workbench/project/preview/html — 沙箱预览 HTML 入口（重写受保护资产 URL + 注入 v2 桥接脚本）
+    if (pathname === `${P}/preview/html`) {
+      const { payload, session } = manager.verifyTicket(ticket, {
+        ...commonCheck,
+        requiredScope: 'preview:html',
+      })
+      const { data: script } = readScriptJson(session.projectDir)
+      const liveFp = computePreviewFingerprints(session.projectDir, { script })
+      const fingerprintDrifted =
+        liveFp.contentFingerprint !== payload.contentFingerprint ||
+        (payload.outputFingerprint && liveFp.outputFingerprint !== payload.outputFingerprint)
+      if (opts.enforceFreshBuild !== false && fingerprintDrifted) {
+        throw new PreviewSecurityError('工程内容或构建产物已更新，旧构建预览票据已失效', 403, 'TICKET_BUILD_MISMATCH')
+      }
+      const entry = resolveSafePreviewAssetPath(session.projectDir, 'index.html', { allowHtmlEntry: true })
+      if (!entry.exists) {
+        return previewJson({ ok: false, code: 'PREVIEW_HTML_NOT_FOUND', error: '工程尚未生成可预览的 index.html' }, 404)
+      }
+      const rawHtml = readFileSync(entry.realTarget, 'utf8')
+      const assetBaseUrl = `${P}/preview/asset?ticket=${encodeURIComponent(ticket)}&rel=`
+      const html = instrumentPreviewHtml(rawHtml, {
+        assetBaseUrl,
+        bridgeConfig: {
+          projectId: payload.projectId,
+          buildId: payload.buildId,
+          contentFingerprint: payload.contentFingerprint,
+          outputFingerprint: payload.outputFingerprint || liveFp.outputFingerprint,
+          previewSessionId: payload.previewSessionId,
+          canSeek: payload.scopes.includes('preview:seek'),
+          fps: liveFp.canvas.fps,
+          totalFrames: liveFp.canvas.totalFrames,
+        },
+      })
+      return new Response(html, {
+        status: 200,
+        headers: {
+          'Content-Type': 'text/html; charset=utf-8',
+          'Content-Security-Policy': buildPreviewHtmlCsp(),
+          ...PREVIEW_SECURITY_HEADERS,
+        },
+      })
+    }
+
+    // 4. GET /api/video-workbench/project/preview/asset — 受票据与白名单保护的预览静态资源（带 Byte-Range）
+    if (pathname === `${P}/preview/asset`) {
+      const { session } = manager.verifyTicket(ticket, {
+        ...commonCheck,
+        requiredScope: 'preview:assets',
+      })
+      const rel = q.get('rel') || ''
+      const resolved = resolveSafePreviewAssetPath(session.projectDir, rel, { allowHtmlEntry: false })
+      if (!resolved.exists) {
+        return previewJson({ ok: false, code: 'PREVIEW_ASSET_NOT_FOUND', error: '预览资源不存在' }, 404)
+      }
+      return servePreviewFileWithRange(req, resolved.realTarget, resolved.contentType)
+    }
+
+    // 5. GET /api/video-workbench/project/preview/timeline — 受票据保护的只读脱敏时间线摘要
+    if (pathname === `${P}/preview/timeline`) {
+      const { payload, session } = manager.verifyTicket(ticket, {
+        ...commonCheck,
+        requiredScope: 'preview:timeline',
+      })
+      const { data: script } = readScriptJson(session.projectDir)
+      const liveFp = computePreviewFingerprints(session.projectDir, { script })
+      const fingerprintDrifted =
+        liveFp.contentFingerprint !== payload.contentFingerprint ||
+        (payload.outputFingerprint && liveFp.outputFingerprint !== payload.outputFingerprint)
+      if (opts.enforceFreshBuild !== false && fingerprintDrifted) {
+        throw new PreviewSecurityError('工程内容或构建产物已更新，旧构建预览票据已失效', 403, 'TICKET_BUILD_MISMATCH')
+      }
+      return previewJson({
+        ok: true,
+        timeline: buildSafePreviewTimeline(script, liveFp),
+      })
+    }
+
+    return null
+  } catch (err) {
+    const safeMsg = redactPreviewTicket(err?.message || String(err))
+    const status = err instanceof PreviewSecurityError ? err.status : errorStatus(err)
+    return previewJson(
+      {
+        ok: false,
+        error: safeMsg,
+        ...(err?.code ? { code: err.code } : {}),
+      },
+      status,
+    )
+  }
 }
 
 /**
@@ -192,6 +459,7 @@ function requireMethod(req, pathname) {
 export async function handleProjectApiRequest(req, url = new URL(req.url, 'http://localhost'), opts = {}) {
   const pathname = url.pathname
   if (!isProjectRoute(pathname)) return null
+  if (isPreviewRoute(pathname)) return await handlePreviewApiRequest(req, url, opts)
   const q = url.searchParams
   try {
     requireMethod(req, pathname)

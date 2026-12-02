@@ -225,8 +225,35 @@ export function scriptJsonForHtml(data, space = 2) {
   return JSON.stringify(data, null, space).replace(/</g, '\\u003c')
 }
 
+const HOST_PROTECTED_TMP_KEYS = new Set(['TMP', 'TEMP', 'TMPDIR'])
+
 /**
- * Load `.env` from writable workspace root (never hardcodes personal paths).
+ * Return (and lazily create) this plugin's own `.tmp` directory without mutating host `process.env`.
+ */
+export function getWorkbenchTmpDir() {
+  const localTmp = join(REPO_ROOT, '.tmp')
+  try {
+    if (!existsSync(localTmp)) mkdirSync(localTmp, { recursive: true })
+  } catch {}
+  return localTmp
+}
+
+/**
+ * Return a shallow copy of `baseEnv` with `TMP/TEMP/TMPDIR` scoped ONLY to spawned child processes
+ * (FFmpeg, Remotion, Chromium, Python/uv), keeping the host process environment completely untouched.
+ */
+export function withWorkbenchTmpEnv(baseEnv = process.env) {
+  const localTmp = getWorkbenchTmpDir()
+  const copy = { ...(baseEnv || process.env) }
+  copy.TMP = localTmp
+  copy.TEMP = localTmp
+  copy.TMPDIR = localTmp
+  return copy
+}
+
+/**
+ * Load `.env` from writable workspace root (never hardcodes personal paths,
+ * and NEVER hijacks host `process.env.TMP / TEMP / TMPDIR`).
  */
 export function loadEnv(force = false) {
   if (envLoaded && !force) return process.env
@@ -239,6 +266,7 @@ export function loadEnv(force = false) {
       const eqIdx = trimmed.indexOf('=')
       if (eqIdx <= 0) continue
       const key = trimmed.slice(0, eqIdx).trim()
+      if (HOST_PROTECTED_TMP_KEYS.has(key.toUpperCase())) continue
       let val = trimmed.slice(eqIdx + 1).trim()
       if (
         (val.startsWith('"') && val.endsWith('"')) ||
@@ -251,14 +279,7 @@ export function loadEnv(force = false) {
       }
     }
   }
-  // Ensure temporary directories default to writable `.tmp` (preventing C: drive temp bloat)
-  const localTmp = join(REPO_ROOT, '.tmp')
-  try {
-    if (!existsSync(localTmp)) mkdirSync(localTmp, { recursive: true })
-    process.env.TMP = localTmp
-    process.env.TEMP = localTmp
-    process.env.TMPDIR = localTmp
-  } catch {}
+  getWorkbenchTmpDir()
   envLoaded = true
   return process.env
 }
@@ -623,7 +644,7 @@ export function runCommandRedirected(bin, args = [], options = {}) {
 
     const child = spawn(bin, args, {
       cwd,
-      env,
+      env: withWorkbenchTmpEnv(env),
       stdio: ['ignore', stdoutFd, stderrFd],
       windowsHide: true,
     })

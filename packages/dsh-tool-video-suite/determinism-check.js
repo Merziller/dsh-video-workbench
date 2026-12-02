@@ -234,7 +234,14 @@ export async function runDeterminismCheck({ projectDir, script, engine, frames, 
 export function buildDeterminismCheck(det) {
   if (!det) return null
   if (det.ok === false) {
-    return { name: '逐帧渲染确定性 (深度模式)', passed: true, severity: 'skipped', value: `已跳过：${det.error || '无法渲染对比帧'}` }
+    return {
+      name: '逐帧渲染确定性 (深度模式)',
+      passed: null,
+      skipped: true,
+      status: 'skipped',
+      severity: 'skipped',
+      value: `已跳过：${det.error || '无法渲染对比帧'}`,
+    }
   }
   const frames = det.frames.map((r) => `${r.frame}`).join('/')
   const value =
@@ -243,5 +250,13 @@ export function buildDeterminismCheck(det) {
       : det.severity === 'warning'
         ? `⚠ 警告：帧 ${det.frames.filter((r) => !r.pixelIdentical).map((r) => r.frame).join('/')} 存在轻微像素差异（最大通道差 ${Math.max(...det.frames.map((r) => r.maxChannelDiff))}，抗锯齿/GPU 舍入级别）`
         : `✕ 不确定渲染：帧 ${det.frames.filter((r) => !r.pixelIdentical).map((r) => `${r.frame}(${r.diffPixelPct}%像素不同)`).join('、')}；请排查 Math.random()/Date.now()/未 await 的资源加载`
-  return { name: '逐帧渲染确定性 (深度模式)', passed: det.severity !== 'fail', severity: det.severity, value }
+  const status = det.severity === 'pass' ? 'pass' : det.severity === 'warning' ? 'pass_with_warnings' : 'fail'
+  return {
+    name: '逐帧渲染确定性 (深度模式)',
+    passed: det.severity !== 'fail',
+    skipped: false,
+    status,
+    severity: det.severity,
+    value,
+  }
 }

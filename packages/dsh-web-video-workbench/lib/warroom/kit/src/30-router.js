@@ -66,6 +66,7 @@
     PK.emit('panels-changed')
     return registry.get(id)
   }
+  PK.register = PK.panel
   PK.alias = (alias, id, args = {}) => aliases.set(alias, { id, args })
   PK.catalog = (group) =>
     [...registry.values()]
@@ -324,6 +325,10 @@
     compare: ['reference', {}],
     hub: ['plaza', {}],
     new: ['newProject', {}],
+    story: ['storyStudio', {}],
+    storyStudio: ['storyStudio', {}],
+    wedding: ['storyStudio', {}],
+    storyboard: ['storyStudio', {}],
   }
   for (const [k, [id, args]] of Object.entries(LEGACY)) if (!aliases.has(k)) aliases.set(k, { id, args })
 

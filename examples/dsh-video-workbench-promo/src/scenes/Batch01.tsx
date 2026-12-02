@@ -1,299 +1,125 @@
-import React from 'react';
-import { AbsoluteFill, Img, interpolate, staticFile, useCurrentFrame, useVideoConfig } from 'remotion';
-import { AppWindow, FocusShot, FONT_SANS, FONT_MONO } from '../lib/shotcraft';
+import * as React from 'react';
+import { AbsoluteFill, Img, staticFile, useCurrentFrame } from 'remotion';
+import { FONT_MONO, FONT_SANS, FONT_SERIF } from '../lib/shotcraft';
 
-const C: Record<string, string> = {
-  bg: '#050608', surface: '#10141E', ink: '#F1F5F9', muted: '#94A3B8',
-  blue: '#2F7BFF', ice: '#7DB2FF', gold: '#F5B92E', cyan: '#67E8F9',
-};
-const clamp = (value: number): number => Math.max(0, Math.min(1, value));
-const ease = (value: number): number => { const t = clamp(value); return 1 - Math.pow(1 - t, 3); };
-const lerp = (a: number, b: number, t: number): number => a + (b - a) * t;
-const reveal = (frame: number, start: number, length = 12): number => ease((frame - start) / length);
+const ink = '#151219';
+const brass = '#d9a653';
+const ivory = '#fff0cf';
+const red = '#a63d32';
+const W = 1080;
+const H = 1920;
+const uiWidth = 1024;
+const uiHeight = uiWidth * 1840 / 2880;
+const seq = (n: number): number[] => Array.from({length:n}, (_: unknown, i: number): number => i);
+const clamp = (v: number): number => Math.max(0, Math.min(1, v));
+const ease = (v: number): number => { const t = clamp(v); return t*t*(3-2*t); };
+const mix = (a: number,b: number,t: number): number => a+(b-a)*t;
+const size: React.CSSProperties = {width:'100%',height:'100%',display:'block'};
 
-function useMotion(scene: any): { f: number; p: number; pulse: number; fps: number } {
-  const f = useCurrentFrame();
-  const { fps } = useVideoConfig();
-  const duration = Math.max(2, Number(scene.durationInFrames) || 107);
-  const globalFrame = f + (Number(scene.startSec) || 0) * fps;
-  const beatLength = fps * 60 / 118;
-  const phase = ((globalFrame % beatLength) + beatLength) % beatLength;
-  return { f, p: clamp(f / (duration - 1)), pulse: Math.exp(-phase / 3.4), fps };
+// Coordinates are local to the shot; media is never panned inside its frame.
+function Plate({src,y,anchor,light}:{src:string;y:number;anchor:readonly [number,number,number,number];light:number}): React.ReactElement {
+  const [cx,cy,w,h] = anchor;
+  return <g transform={`translate(28 ${y})`}>
+    <rect x={-3} y={-3} width={uiWidth+6} height={uiHeight+6} fill='#161319' stroke='#947449' strokeWidth={2}/>
+    <foreignObject width={uiWidth} height={uiHeight}><Img src={staticFile(src)} style={{...size,objectFit:'contain'}}/></foreignObject>
+    <rect x={(cx-w/2)*uiWidth} y={(cy-h/2)*uiHeight} width={w*uiWidth} height={h*uiHeight} rx={3} fill='none' stroke='#ffd67c' strokeWidth={2} pathLength={1} strokeDasharray='1 1' strokeDashoffset={1-light} opacity={light}/>
+  </g>;
 }
 
-const ToolGlyph: React.FC<{ kind: number; color: string }> = ({ kind, color }) => {
-  if (kind === 0) return <g fill="none" stroke={color} strokeWidth={4} strokeLinecap="round" strokeLinejoin="round"><path d="M-20-26H10L23-13V27H-20Z" /><path d="M9-25V-12H22M-10-2H12M-10 9H12M-10 20H4" /></g>;
-  if (kind === 1) return <g fill="none" stroke={color} strokeWidth={4} strokeLinecap="round"><rect x={-10} y={-28} width={20} height={39} rx={10} /><path d="M-21-4V1A21 21 0 0 0 21 1V-4M0 22V32M-12 32H12" /></g>;
-  if (kind === 2) return <g fill="none" stroke={color} strokeWidth={4} strokeLinejoin="round"><rect x={-27} y={-23} width={54} height={46} rx={7} /><path d="M-8-12L13 0L-8 12ZM-27-11H-19M-27 11H-19M19-11H27M19 11H27" /></g>;
-  return <g fill="none" stroke={color} strokeWidth={4} strokeLinecap="round" strokeLinejoin="round"><path d="M0 13V-28M-15-13L0-28L15-13M-26 7V27H26V7M-12 15H12" /></g>;
+function Silt({f,low=300,span=1050}:{f:number;low?:number;span?:number}): React.ReactElement {
+  return <g fill='#f0ca8a'>{seq(42).map((i:number):React.ReactElement => <ellipse key={i} cx={((i*179.3+f*(0.6+(i%5)*0.34))%1150)-35} cy={low+(i*113.7)%span+6*Math.sin(f/23+i)} rx={1+i%3} ry={1+i%2} opacity={0.12+(i%6)*0.055}/>)}</g>;
+}
+
+// A cut-paper actor: separate feet, robe, windward sleeve and articulated arms.
+function Bearer({x,y,s,f,reach=0,lift=0}:{x:number;y:number;s:number;f:number;reach?:number;lift?:number}): React.ReactElement {
+  const wind=Math.sin(f*0.105+x), breath=2*Math.sin(f/12+x);
+  return <g transform={`translate(${x} ${y}) scale(${s})`} fill={ink}>
+    <path d='M-25 -9L-28 16l-22 7 1 6h39l7-40zM10-12l9 32 25 4 3 6H9L-2-8z'/>
+    <g transform={`translate(0 ${breath})`}>
+      <path d={`M-12-131 Q-37-99 -65 ${-104+wind*9}L-91 ${-94+wind*13}Q-48-90 -27-59L-8-73Z`} fill='#432329'/>
+      <path d='M-17-139Q-37-127-34-106L-19-76-43-4Q-3 10 40-2L20-79 25-115 8-134Z'/>
+      <path d='M-28-108l27 29 21-43M-21-72l39 1' fill='none' stroke='#a7804e' strokeWidth={3}/>
+      <path d='M-18-167q5-17 22-12l9 6 1 13 7 7-6 3-2 13-11 2-3 10-18-7 6-14z'/>
+      <path d='M-24-163l3-13 12-2-3-11 12-5 7 7-3 8 12 8-2 7z'/>
+      <path d={`M-24-117Q-46-107 -48-85L-73 ${-75-12*reach}`} fill='none' stroke={ink} strokeWidth={15} strokeLinecap='round'/>
+      <path d={`M16-118L${38+15*reach} ${-90-22*lift}L${48+38*reach} ${-111-54*lift}`} fill='none' stroke={ink} strokeWidth={19} strokeLinejoin='round' strokeLinecap='round'/>
+      <path d={`M-28-126Q-39-117 -35-106M16-122l14 12`} fill='none' stroke='#ba925c' strokeWidth={3}/>
+    </g>
+  </g>;
+}
+
+function Horse({f,x,y,s}:{f:number;x:number;y:number;s:number}):React.ReactElement {
+  const phase=f*0.26;
+  return <g transform={`translate(${x} ${y+6*Math.cos(phase*2)}) scale(${s})`}>
+    {[0,1,2,3].map((i:number):React.ReactElement=>{const front=i%2===1;const a=Math.sin(phase+i*2.4);const b=Math.cos(phase+i*2.4);const hip=front?50:-54;const knee=hip+(front?28:-22)+33*a;const hoof=knee+29*b;return <g key={i}><path d={`M${hip} 11 Q${hip+8} 33 ${knee} ${48+7*b}L${hoof} ${78+12*a}l${12+4*a} -2`} stroke={i<2?'#523338':ink} strokeWidth={i<2?10:13} fill='none' strokeLinecap='round' strokeLinejoin='round'/></g>;})}
+    <path d={`M-64-21Q-91-30-107 ${-10+9*Math.sin(phase)}T-148 ${1+11*Math.sin(phase)}Q-116 20-89 0L-64-4Z`} fill={ink}/>
+    <path d='M-73 1Q-77-35-42-37Q1-31 19-42Q38-86 67-94L85-104l-3 17 12-11-2 17 24 31-9 12-22-3-12-14Q69-15 48 6Q27 34-3 23Q-39 14-52 24Q-69 18-73 1Z' fill={ink}/>
+    <path d={`M68-89Q39-88 22-57L${-9-8*Math.cos(phase)}-44 13-49-13-33Q18-36 34-52Z`} fill='#653732'/>
+    <path d='M-65-22q14-16 34-11M37-61q17-24 31-26M84-70l11 13' fill='none' stroke='#f2bc6e' strokeWidth={2.5}/><circle cx={88} cy={-69} r={2} fill={ivory}/>
+  </g>;
+}
+
+const Scene_scene_01: React.FC<CustomSceneProps> = ({idx}:CustomSceneProps) => {
+  const f=useCurrentFrame(); const open=ease(f/18); const title=ease((f-22)/12);const pass=ease((f-6)/40);
+  const width=22+360*open;const hand=330+38*open;
+  return <AbsoluteFill style={{background:ink}}><svg viewBox='0 0 1080 1920' style={size}>
+    <defs><linearGradient id={`dawn${idx}`} x2='0' y2='1' gradientUnits='objectBoundingBox'><stop stopColor='#3b202f'/><stop offset='.43' stopColor='#cd6949'/><stop offset='.72' stopColor='#74413b'/><stop offset='1' stopColor='#19151e'/></linearGradient><clipPath id={`scroll${idx}`}><rect x={hand} y={893} width={width} height={145}/></clipPath></defs>
+    <rect width={W} height={H} fill={`url(#dawn${idx})`}/>
+    <g transform={`translate(${6*Math.sin(f/48)} ${-f*.16})`}><circle cx={685} cy={624} r={333} fill='#f5bc73'/><circle cx={685} cy={624} r={348} fill='none' stroke='#e7b571' opacity='.35'/>
+    {[0,1,2].map((i:number):React.ReactElement=><path key={i} transform={`translate(${i*263-f*.45} ${i*93})`} d='M-180 370q130-10 163-8l58-8 44 6 128 2-51 6-142 3z' fill='#ebbc92' opacity='.65'/>)}</g>
+    <path d={`M-50 972l196-126 98 37 204-137 147 102 99-42 267 131 180-49v560H-50z`} transform={`translate(${-f*.31} 0)`} fill='#79555b'/><path d='M0 1048l254-126 212 93 191-98 423 89v449H0z' fill='#44343e'/>
+    <g opacity={1-title*.68}><text x={66} y={184} fontSize={32} fill={ivory} fontFamily={FONT_MONO}>DSH  /  01</text><text x={62} y={308} fontFamily={FONT_SERIF} fontSize={104} fill={ivory}>开卷</text></g>
+    <g stroke='#bf8650' strokeWidth={2} fill='#2c2128'>{seq(5).map((i:number):React.ReactElement=><path key={i} d={`M0 ${1212+i*43}H${440+i*124}v32L1080 ${1300+i*44}V1920H0Z`}/>)}</g>
+    <Bearer x={244} y={1166} f={f} s={2.25} reach={open*.22} lift={.16}/>
+    <g transform={`rotate(${-8+4*open} ${hand} 913)`}><rect x={hand} y={893} width={width} height={145} fill='#cf9d5c'/><g clipPath={`url(#scroll${idx})`}>{['const reel = [','  <Frame />','];'].map((v:string,i:number):React.ReactElement=><text key={v} x={hand+19} y={929+i*40} fontSize={29} fontFamily={FONT_MONO} fill='#452d29'>{v}</text>)}</g>{[hand,hand+width].map((v:number):React.ReactElement=><g key={v}><rect x={v-7} y={883} width={14} height={165} rx={5} fill='#78472f'/><path d={`M${v-9} 894h18m-18 142h18`} stroke={brass} strokeWidth={5}/></g>)}</g>
+    <g opacity={ease((f-3)/12)}><Horse f={f} x={415+1010*pass} y={872-170*Math.sin(pass*Math.PI)} s={.3+3.1*pass}/></g>
+    <g transform={`translate(0 ${18*(1-title)})`} opacity={title} fill='#302026'><text x={540} y={468} textAnchor='middle' fontFamily={FONT_MONO} fontSize={25} letterSpacing={4}>DEEPSEEK HARNESS</text><text x={540} y={584} textAnchor='middle' fontFamily={FONT_SERIF} fontWeight={700} fontSize={89}>DSH Video</text><text x={540} y={674} textAnchor='middle' fontFamily={FONT_SERIF} fontWeight={700} fontSize={89}>Workbench</text></g><Silt f={f}/>
+  </svg></AbsoluteFill>;
 };
 
-const Scene_scene_01: React.FC<CustomSceneProps> = ({ scene, idx }) => {
-  const { f, p, pulse } = useMotion(scene);
-  const gather = reveal(f, 10, 26);
-  const plate = reveal(f, 24, 18);
-  const chain = reveal(f, 48, 18);
-  const camera = 1 + p * 0.035 + pulse * 0.005;
-  const nodes: { label: string; x: number; y: number; tilt: number; color: string }[] = [
-    { label: '脚本', x: 212, y: 630, tilt: -12, color: C.ice },
-    { label: '配音', x: 751, y: 585, tilt: 11, color: C.cyan },
-    { label: '渲染', x: 206, y: 1100, tilt: -8, color: C.blue },
-    { label: '发布', x: 748, y: 1090, tilt: 14, color: C.gold },
-  ];
-  return <AbsoluteFill style={{ backgroundColor: C.bg, fontFamily: FONT_SANS, overflow: 'hidden' }}>
-    <svg width="100%" height="100%" viewBox="0 0 1080 1920" style={{ position: 'absolute', inset: 0 }}>
-      <defs>
-        <radialGradient id={`s1-halo-${idx}`}><stop offset="0" stopColor={C.blue} stopOpacity={0.35} /><stop offset="1" stopColor={C.blue} stopOpacity={0} /></radialGradient>
-        <linearGradient id={`s1-metal-${idx}`} x1="0" y1="0" x2="1" y2="1"><stop stopColor="#FFFFFF" /><stop offset="0.55" stopColor="#CFE1FF" /><stop offset="1" stopColor={C.ice} /></linearGradient>
-        <linearGradient id={`s1-panel-${idx}`} x1="0" y1="0" x2="1" y2="1"><stop stopColor="#16294B" /><stop offset="1" stopColor="#080D17" /></linearGradient>
-        <filter id={`s1-glow-${idx}`} x="-80%" y="-80%" width="260%" height="260%"><feGaussianBlur stdDeviation="7" /></filter>
-      </defs>
-      <ellipse cx={480} cy={850} rx={610} ry={710} fill={`url(#s1-halo-${idx})`} />
-      <g opacity={0.14} stroke={C.ice} strokeWidth={1}>
-        {Array.from({ length: 14 }, (_value: unknown, i: number) => <path key={i} d={`M${-400 + i * 140 + p * 28} 220L${240 + i * 53 + p * 10} 1470`} />)}
-        {Array.from({ length: 12 }, (_value: unknown, i: number) => <path key={i} d={`M30 ${480 + i * 79 + (f * 0.8) % 79}H950`} opacity={0.3 + i * 0.035} />)}
-      </g>
-      <text x={82} y={265} fill={C.ice} fontFamily={FONT_MONO} fontSize={22} letterSpacing={4}>DSH / VIDEO WORKBENCH</text>
-      <g opacity={reveal(f, 0, 9)} transform={`translate(${(1 - reveal(f, 0, 12)) * -38} 0)`}>
-        <text x={78} y={365} fill={C.ink} fontSize={76} fontWeight={900}>别再把时间</text>
-        <text x={78} y={456} fill={C.ink} fontSize={76} fontWeight={900}>耗在<tspan fill={C.ice}>拼工具</tspan></text>
-        <path d={`M82 484H${82 + 645 * reveal(f, 5, 19)}`} stroke={C.blue} strokeWidth={5} />
-      </g>
-      <g transform={`translate(475 850) scale(${camera}) translate(-475 -850)`}>
-        {[0, 1, 2].map((i: number) => {
-          const cycle = ((f * 0.012 + i / 3) % 1);
-          return <ellipse key={i} cx={475} cy={850} rx={120 + cycle * 360} ry={65 + cycle * 220} fill="none" stroke={C.ice} strokeWidth={1.5} opacity={(1 - cycle) * 0.3} />;
-        })}
-        {nodes.map((node: { label: string; x: number; y: number; tilt: number; color: string }, i: number) => {
-          const x = lerp(node.x, 475, gather);
-          const y = lerp(node.y, 850, gather) + Math.sin(f * 0.08 + i) * 5 * (1 - gather);
-          const opacity = 1 - reveal(f, 29, 10);
-          return <g key={node.label} opacity={opacity}>
-            <path d={`M${x} ${y}Q475 ${650 + i * 90} 475 850`} stroke={node.color} strokeWidth={2 + pulse * 2} strokeDasharray="8 14" strokeDashoffset={-f * 5} fill="none" opacity={0.7} />
-            <g transform={`translate(${x} ${y}) rotate(${node.tilt * (1 - gather)}) scale(${1 - gather * 0.6})`}>
-              <rect x={-94} y={-76} width={188} height={152} rx={24} fill={C.surface} stroke={node.color} strokeWidth={2} />
-              <g transform="translate(0 -19)"><ToolGlyph kind={i} color={node.color} /></g>
-              <text x={0} y={49} textAnchor="middle" fill={C.ink} fontSize={28} fontWeight={700}>{node.label}</text>
-            </g>
-          </g>;
-        })}
-        <g opacity={plate} transform={`translate(475 839) scale(${0.76 + plate * 0.24 + pulse * 0.012})`}>
-          <rect x={-367} y={-165} width={734} height={330} rx={34} fill={C.blue} opacity={0.3 + pulse * 0.3} filter={`url(#s1-glow-${idx})`} />
-          <rect x={-367} y={-165} width={734} height={330} rx={34} fill={`url(#s1-panel-${idx})`} stroke={C.ice} strokeWidth={2} />
-          <path d="M-335-125H-220M220 125H335" stroke={C.ice} strokeWidth={4} />
-          <text x={0} y={-74} textAnchor="middle" fill={C.ice} fontFamily={FONT_MONO} fontSize={21} letterSpacing={6}>ONE CONNECTED WORKFLOW</text>
-          <text x={0} y={23} textAnchor="middle" fill={`url(#s1-metal-${idx})`} fontSize={94} fontWeight={900} letterSpacing={4}>DSH VIDEO</text>
-          <text x={0} y={106} textAnchor="middle" fill={C.ink} fontSize={69} fontWeight={900} letterSpacing={1}>WORKBENCH</text>
-        </g>
-        <g opacity={chain}>
-          <path d="M170 1138H790" fill="none" stroke="#25456F" strokeWidth={3} />
-          <path d="M170 1138H790" fill="none" stroke={C.cyan} strokeWidth={4} strokeDasharray="34 170" strokeDashoffset={-f * 7} />
-          {nodes.map((node: { label: string; x: number; y: number; tilt: number; color: string }, i: number) => <g key={node.label} transform={`translate(${170 + i * 206} ${1138 + (1 - chain) * 32})`}>
-            <circle r={29} fill={C.surface} stroke={node.color} strokeWidth={2} />
-            <g transform="scale(0.5)"><ToolGlyph kind={i} color={node.color} /></g>
-            <text y={66} textAnchor="middle" fill={C.ink} fontSize={26}>{node.label}</text>
-          </g>)}
-        </g>
-      </g>
-      {Array.from({ length: 30 }, (_value: unknown, i: number) => {
-        const t = ((f * (0.006 + (i % 4) * 0.001) + i * 0.137) % 1);
-        const angle = i * 2.39996;
-        const radius = (1 - t) * 510;
-        return <circle key={i} cx={475 + Math.cos(angle) * radius} cy={850 + Math.sin(angle) * radius * 0.8} r={i % 6 === 0 ? 3 : 1.6} fill={i % 5 === 0 ? C.gold : C.ice} opacity={Math.sin(t * Math.PI) * 0.8} />;
-      })}
-      <g opacity={reveal(f, 57, 14)}>
-        <text x={82} y={1320} fill={C.ink} fontSize={35} fontWeight={750}>面向 DeepSeek Harness</text>
-        <text x={82} y={1373} fill={C.ice} fontSize={28}>开源工作台<tspan fill="#53647D"> / </tspan>AI 双引擎全链路</text>
-        <circle cx={852} cy={1310} r={8 + pulse * 3} fill={C.cyan} />
-      </g>
-    </svg>
-  </AbsoluteFill>;
+const Scene_scene_02: React.FC<CustomSceneProps> = ({scene}:CustomSceneProps) => {
+  const f=useCurrentFrame();const relay=clamp(f/49)*3;const carrier=Math.min(3,Math.floor(relay)); const local=ease(relay-carrier);const raise=ease((f-48)/10);const roles=['策划导演','素材剪辑','配音混音','动效质检导出'];
+  return <AbsoluteFill style={{background:'#261e23'}}><svg viewBox='0 0 1080 1920' style={size}>
+    <path d='M0 0h1080v460L0 355z' fill='#5a3031'/><path d='M0 1010l1080-60v284L0 1344z' fill='#ba8151'/><path d='M0 1300l1080-111v731H0z' fill='#32262b'/><Silt f={f} low={1070} span={260}/>
+    <text x={52} y={186} fill='#d9b17b' fontSize={27} letterSpacing={5} fontFamily={FONT_MONO}>02   /   AGENTS</text><text x={48} y={291} fontSize={88} fontFamily={FONT_SERIF} fill={ivory}>接令</text><text x={50} y={361} fontSize={36} fontFamily={FONT_SANS} fill='#f8d49d'>4 名智能体接力出片</text>
+    <Plate y={389} src={scene.publicAssetFiles?.[0] ?? 'assets/edited/image-ui-01-warroom-052c-edited.png'} anchor={[.374,.034,.096,.042]} light={ease(f/12)}/>
+    <g>{roles.map((name:string,i:number):React.ReactElement=>{const x=117+i*250;const active=clamp(1-Math.abs(relay-i));return <g key={name}><ellipse cx={x-10} cy={1275} rx={59} ry={8} fill='#241b22' opacity='.53'/><Bearer x={x} y={1249} s={.99} f={f+i*7} reach={active} lift={i===3?raise:0}/><text x={x+12} y={1365} textAnchor='middle' fill={relay+.03>=i?ivory:'#bdab98'} fontSize={32} fontFamily={FONT_SERIF}>{name}</text><circle cx={x+12} cy={1397} r={5} fill={relay+.03>=i?brass:'#72645d'}/></g>;})}</g>
+    <path d='M129 1397H879' stroke='#816445' fill='none'/><path d={`M129 1397h${750*relay/3}`} stroke='#eac074' strokeWidth={3}/>
+    <g transform={`translate(${117+250*(carrier+local)+85} ${1136-42*Math.sin(local*Math.PI)-53*raise}) rotate(${-15-45*raise})`}><rect x={-25} y={-7} width={50} height={14} rx={3} fill='#edc88b' stroke='#543b29' strokeWidth={2}/><path d='M-16-7V7M15-7V7' stroke='#a44836' strokeWidth={4}/></g>
+  </svg></AbsoluteFill>;
 };
 
-const Scene_scene_02: React.FC<CustomSceneProps> = ({ scene, idx }) => {
-  const { f, p, pulse } = useMotion(scene);
-  const asset: string | undefined = scene.publicAssetFiles?.[0];
-  const opening = reveal(f, 0, 13);
-  const detail = reveal(f, 36, 14);
-  const finish = reveal(f, 72, 13);
-  const agents: { name: string; n: string; x: number; y: number; start: number }[] = [
-    { name: '策划导演', n: '01', x: 80, y: 414, start: 5 },
-    { name: '素材剪辑', n: '02', x: 502, y: 414, start: 22 },
-    { name: '配音混音', n: '03', x: 80, y: 1008, start: 40 },
-    { name: '动效质检导出', n: '04', x: 502, y: 1008, start: 58 },
-  ];
-  return <AbsoluteFill style={{ backgroundColor: C.bg, fontFamily: FONT_SANS, overflow: 'hidden' }}>
-    <svg width="100%" height="100%" viewBox="0 0 1080 1920" style={{ position: 'absolute', inset: 0 }}>
-      <defs>
-        <radialGradient id={`s2-wash-${idx}`}><stop stopColor="#17459A" stopOpacity={0.44} /><stop offset="1" stopColor={C.bg} stopOpacity={0} /></radialGradient>
-        <linearGradient id={`s2-line-${idx}`} x1="0" y1="0" x2="1" y2="0"><stop stopColor={C.blue} stopOpacity={0} /><stop offset="0.5" stopColor={C.ice} /><stop offset="1" stopColor={C.blue} stopOpacity={0} /></linearGradient>
-        <clipPath id={`s2-waves-${idx}`}><rect x={80} y={1350} width={810} height={54} rx={8} /></clipPath>
-      </defs>
-      <ellipse cx={485 + p * 35} cy={765} rx={640} ry={670} fill={`url(#s2-wash-${idx})`} />
-      {Array.from({ length: 9 }, (_value: unknown, i: number) => <path key={i} d={`M${90 + i * 103} 250V1410`} stroke={C.ice} opacity={0.045} />)}
-      <text x={80} y={262} fill={C.ice} fontFamily={FONT_MONO} fontSize={22} letterSpacing={4}>04 AGENTS / ONE MISSION</text>
-      <text x={76} y={349} fill={C.ink} fontSize={65} fontWeight={900}>四位智能体<tspan fill={C.ice}>，全程协同</tspan></text>
-      <g opacity={opening}>
-        <path d="M59 472V450H80M890 450H911V472M59 966V988H80M890 988H911V966" fill="none" stroke={C.ice} strokeWidth={3} />
-        <path d="M60 729H30M911 729H938" stroke={C.blue} strokeWidth={3} opacity={0.5 + pulse * 0.5} />
-      </g>
-      {agents.map((agent: { name: string; n: string; x: number; y: number; start: number }, i: number) => {
-        const active = reveal(f, agent.start, 9);
-        return <g key={agent.n} opacity={0.35 + active * 0.65} transform={`translate(${agent.x} ${agent.y + (1 - active) * 8})`}>
-          <circle cx={15} cy={0} r={14} fill={active > 0.3 ? C.blue : C.surface} stroke={C.ice} strokeWidth={1} />
-          <text x={15} y={5} textAnchor="middle" fill={C.ink} fontFamily={FONT_MONO} fontSize={12}>{agent.n}</text>
-          <text x={41} y={9} fill={C.ink} fontSize={27} fontWeight={700}>{agent.name}</text>
-          <path d={`M42 21H${42 + 292 * active}`} stroke={i === 3 ? C.gold : C.blue} strokeWidth={2} />
-          <circle cx={340} cy={0} r={4 + pulse * 2} fill={active > 0.7 ? C.cyan : '#31405B'} />
-        </g>;
-      })}
-      <path d="M453 414H478M453 1008H478" stroke={C.ice} strokeWidth={2} />
-      <path d="M470 407L478 414L470 421M470 1001L478 1008L470 1015" fill="none" stroke={C.ice} strokeWidth={2} />
-      <g opacity={detail}>
-        <path d="M110 1048V1071H545" fill="none" stroke={C.ice} strokeWidth={1.5} strokeDasharray="5 7" strokeDashoffset={-f * 2} />
-        <text x={80} y={1097} fill={C.ice} fontFamily={FONT_MONO} fontSize={19} letterSpacing={2}>LIVE AUDIO / 实时声轨</text>
-      </g>
-      <g opacity={finish} transform={`translate(0 ${(1 - finish) * 35})`}>
-        <text x={585} y={1168} fill={C.ice} fontFamily={FONT_MONO} fontSize={20} letterSpacing={2}>DELIVERY READY</text>
-        <text x={578} y={1244} fill={C.ink} fontFamily={FONT_MONO} fontSize={73} fontWeight={900}>1080<tspan fontSize={39} fill={C.ice}>P</tspan></text>
-        <path d={`M585 1265H${585 + finish * 289}`} stroke={C.gold} strokeWidth={4} />
-        <text x={583} y={1311} fill={C.ink} fontSize={34} fontWeight={800}>一键出片<tspan fill={C.gold}> ↗</tspan></text>
-      </g>
-      <g clipPath={`url(#s2-waves-${idx})`} opacity={detail * 0.45}>
-        {Array.from({ length: 70 }, (_value: unknown, i: number) => {
-          const height = 6 + Math.abs(Math.sin(i * 0.73 + f * 0.18) * Math.cos(i * 0.21 - f * 0.07)) * 37;
-          return <rect key={i} x={82 + i * 11.5} y={1377 - height / 2} width={4} height={height} rx={2} fill={i % 7 === 0 ? C.gold : C.ice} />;
-        })}
-      </g>
-      <path d={`M80 ${1440 - ((f * 2) % 1020)}H890`} stroke={`url(#s2-line-${idx})`} opacity={0.12} />
-    </svg>
-    <div style={{ position: 'absolute', left: 80, top: 466 + (1 - opening) * 30, width: 810, height: 510, opacity: opening, transform: `perspective(1800px) rotateX(${(1 - opening) * 5}deg)`, transformOrigin: '50% 50%' }}>
-      <AppWindow title={scene.title} kicker="DSH WORKBENCH" style={{ width: '100%', height: 510 }}>
-        <div style={{ position: 'relative', width: '100%', height: '100%', minHeight: 0, background: '#080B12', overflow: 'hidden' }}>
-          {asset ? <Img src={staticFile(asset)} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'contain' }} /> : null}
-        </div>
-      </AppWindow>
-    </div>
-    {asset ? <div style={{ position: 'absolute', left: 80, top: 1118 + (1 - detail) * 18, width: 465, height: 205, opacity: detail, border: '1px solid #416AAB', borderRadius: 16, overflow: 'hidden', background: C.surface, boxShadow: `0 0 ${18 + pulse * 10}px rgba(47,123,255,0.16)` }}>
-      <FocusShot src={asset} cams={[{ t: 0, fx: 0.5, fy: 0.82, z: 2 }, { t: 1, fx: 0.54, fy: 0.82, z: 2.12 }]} marks={scene.marks} />
-    </div> : null}
-  </AbsoluteFill>;
+const Scene_scene_03: React.FC<CustomSceneProps> = ({idx}:CustomSceneProps) => {
+  const f=useCurrentFrame();const pull=ease(f/14);const points=seq(23).map((i:number):[number,number]=>{const row=Math.floor(i/5);const col=row%2?4-i%5:i%5;return [251+col*137-row*22,698+row*142-col*21];});
+  return <AbsoluteFill style={{background:'#211e2b'}}><svg viewBox='0 0 1080 1920' style={size}>
+    <defs><linearGradient id={`vellum${idx}`} x1='0' x2='1' y1='0' y2='1'><stop stopColor='#786450'/><stop offset='.54' stopColor='#c6a777'/><stop offset='1' stopColor='#806047'/></linearGradient></defs>
+    <circle cx={981} cy={381} r={264} fill='#453643'/><path d='M0 465l277-115 209 56 250-128 344 105v248H0z' fill='#35303e'/>
+    <text x={61} y={169} fontSize={29} fontFamily={FONT_MONO} letterSpacing={5} fill='#d7ad80'>03   /   CORDIS</text><text x={58} y={403} fontSize={253} fill='#e6bd79' fontFamily={FONT_SERIF}>23</text><text x={380} y={303} fontSize={74} fontFamily={FONT_SERIF} fill={ivory}>工具插件</text><text x={386} y={370} fontSize={33} fontFamily={FONT_SANS} fill='#d6bba8'>按视频制作模式入阵</text>
+    <g transform={`translate(0 ${12*(1-pull)})`}><path d='M186 558L1010 437 839 1268 30 1441Z' fill='#120f17'/><path d='M175 544L997 420 822 1248 21 1417Z' fill={`url(#vellum${idx})`}/><path d='M189 559L976 441 810 1235 43 1394Z' fill='none' stroke='#71543e' strokeWidth={3}/>
+    {seq(29).map((i:number):React.ReactElement=><path key={i} d={`M${194+i*27} ${548-i*4.04}l-158 846`} stroke='#493837' opacity='.15' strokeWidth={2}/>)}
+    {points.map(([x,y]:[number,number],i:number):React.ReactElement=>{const prev=points[Math.max(0,i-1)]!;const r=ease((f-Math.floor(i/5)*9-i%5*1.25)/8);const flutter=5*Math.sin(f*.14+i*.7);return <g key={i}><path d={`M${prev[0]} ${prev[1]}L${mix(prev[0],x,r)} ${mix(prev[1],y,r)}`} fill='none' stroke='#874237' strokeWidth={4}/><g transform={`translate(${x} ${y})`} opacity={r}><path d={`M0 0l${-45*r} ${18*r} 19 0z`} fill='#5b413e' opacity='.52'/><g transform={`scale(1 ${r})`}><path d='M0 3V-89' stroke={ink} strokeWidth={5}/><path d={`M3-84q16-9 33-1t29 ${flutter}l-14 12 14 12q-21 3-34-3T3-57z`} fill={Math.floor(i/5)%2?'#733743':'#a74b39'}/><path d='M9-80v20' stroke='#efc67e' strokeWidth={3}/><circle cy={-89} r={4} fill='#f1cd88'/></g></g></g>;})}</g>
+    <g transform='translate(990 1380) scale(-1.45 1.45)'><Bearer x={0} y={0} s={1} f={f} reach={pull} lift={pull*.42}/><g transform={`translate(${48+38*pull} ${-111-23*pull}) rotate(${-58+46*pull}) scale(-1 1)`}><path d='M-101-19h108l13 18-13 20h-108l-12-19z' fill='#bb8a49' stroke='#f0cd89' strokeWidth={2}/><text x={-48} y={8} textAnchor='middle' fill='#392d28' fontSize={23} fontFamily={FONT_MONO}>Preset</text></g></g><Silt f={f} low={425} span={900}/>
+  </svg></AbsoluteFill>;
 };
 
-type ToolNode = { n: number; group: number; angle: number; x: number; y: number };
-type ToolGroup = { label: string; color: string; angle: number; x: number; y: number; start: number; count: number };
-
-const Scene_scene_03: React.FC<CustomSceneProps> = ({ scene, idx }) => {
-  const { f, p, pulse } = useMotion(scene);
-  const cx = 478;
-  const cy = 862;
-  const counts: number[] = [5, 5, 5, 4, 4];
-  const labels: string[] = ['策划', '素材', '声音', '渲染', '质检'];
-  const colors: string[] = [C.ice, C.cyan, '#A5B4FC', C.blue, C.gold];
-  let offset = 0;
-  const groups: ToolGroup[] = counts.map((count: number, i: number) => {
-    const start = offset;
-    offset += count;
-    const angle = -Math.PI / 2 + ((start + (count - 1) / 2) / 23) * Math.PI * 2;
-    return { label: labels[i], color: colors[i], angle, x: cx + Math.cos(angle) * 202, y: cy + Math.sin(angle) * 186, start, count };
-  });
-  const nodes: ToolNode[] = Array.from({ length: 23 }, (_value: unknown, i: number) => {
-    const angle = -Math.PI / 2 + i / 23 * Math.PI * 2;
-    const group = i < 5 ? 0 : i < 10 ? 1 : i < 15 ? 2 : i < 19 ? 3 : 4;
-    return { n: i + 1, group, angle, x: cx + Math.cos(angle) * 355, y: cy + Math.sin(angle) * 327 };
-  });
-  const litCount = Math.min(23, Math.max(0, Math.floor(interpolate(f, [5, 70], [0, 23], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' }))));
-  const preset = reveal(f, 59, 28);
-  const lock = reveal(f, 84, 14);
-  const camera = 1.025 - p * 0.025 + pulse * 0.003;
-  return <AbsoluteFill style={{ backgroundColor: C.bg, fontFamily: FONT_SANS, overflow: 'hidden' }}>
-    <svg width="100%" height="100%" viewBox="0 0 1080 1920" style={{ position: 'absolute', inset: 0 }}>
-      <defs>
-        <radialGradient id={`s3-core-${idx}`}><stop stopColor={C.blue} stopOpacity={0.4} /><stop offset="1" stopColor={C.bg} stopOpacity={0} /></radialGradient>
-        <linearGradient id={`s3-chip-${idx}`} x1="0" y1="0" x2="1" y2="1"><stop stopColor="#193666" /><stop offset="1" stopColor="#0A111E" /></linearGradient>
-        <filter id={`s3-flare-${idx}`} x="-100%" y="-100%" width="300%" height="300%"><feGaussianBlur stdDeviation="5" /></filter>
-      </defs>
-      <ellipse cx={cx} cy={cy} rx={580} ry={620} fill={`url(#s3-core-${idx})`} />
-      {Array.from({ length: 38 }, (_value: unknown, i: number) => {
-        const x = 65 + ((i * 139.7 + f * (0.19 + i % 3 * 0.08)) % 833);
-        const y = 470 + ((i * 89.3 - f * 0.65 + 1500) % 900);
-        return <path key={i} d={`M${x - 3} ${y}H${x + 3}M${x} ${y - 3}V${y + 3}`} stroke={C.ice} opacity={0.07 + (Math.sin(f * 0.04 + i) + 1) * 0.05} />;
-      })}
-      <text x={80} y={263} fill={C.ice} fontFamily={FONT_MONO} fontSize={21} letterSpacing={4}>CORDIS / PRODUCTION NETWORK</text>
-      <text x={76} y={352} fill={C.ink} fontSize={66} fontWeight={900}><tspan fill={C.ice}>23</tspan> 个工具，一条完整链路</text>
-      <text x={80} y={410} fill={C.muted} fontSize={28}>从策划到质检，连成视频制作网络</text>
-      <text x={80} y={487} fill={C.ice} fontFamily={FONT_MONO} fontSize={20} letterSpacing={2}>TOOLS ONLINE</text>
-      <text x={886} y={487} textAnchor="end" fill={litCount === 23 ? C.gold : C.ink} fontFamily={FONT_MONO} fontSize={37} fontWeight={800}>{String(litCount).padStart(2, '0')}<tspan fill="#42516B" fontSize={24}> / 23</tspan></text>
-      <g transform={`translate(${cx} ${cy}) scale(${camera}) translate(${-cx} ${-cy})`}>
-        <ellipse cx={cx} cy={cy} rx={355} ry={327} fill="none" stroke="#1D3559" strokeWidth={1.5} strokeDasharray="3 10" strokeDashoffset={-f * 0.6} />
-        <ellipse cx={cx} cy={cy} rx={285} ry={260} fill="none" stroke={C.blue} strokeWidth={1} opacity={0.27} />
-        <g transform={`rotate(${p * 36} ${cx} ${cy})`} opacity={0.4}>
-          <path d={`M${cx - 304} ${cy - 84}A315 285 0 0 1 ${cx + 121} ${cy - 265}`} fill="none" stroke={C.ice} strokeWidth={3} />
-          <path d={`M${cx + 304} ${cy + 84}A315 285 0 0 1 ${cx - 121} ${cy + 265}`} fill="none" stroke={C.blue} strokeWidth={3} />
-        </g>
-        {groups.map((group: ToolGroup, i: number) => {
-          const on = reveal(f, 5 + group.start * 2.8, 10);
-          return <g key={group.label}>
-            <path d={`M${cx} ${cy}L${group.x} ${group.y}`} fill="none" stroke={group.color} strokeWidth={2} opacity={0.15 + on * 0.45} />
-            <path d={`M${cx} ${cy}L${group.x} ${group.y}`} fill="none" stroke={group.color} strokeWidth={4} strokeDasharray="20 180" strokeDashoffset={-f * 6 - i * 31} opacity={on} />
-          </g>;
-        })}
-        {nodes.map((node: ToolNode) => {
-          const group = groups[node.group];
-          const on = reveal(f, 5 + (node.n - 1) * 2.8, 9);
-          const breathe = Math.sin(f * 0.06 + node.n * 0.7) * 2;
-          const x = node.x + Math.cos(node.angle) * breathe;
-          const y = node.y + Math.sin(node.angle) * breathe;
-          const travel = ((f * 0.022 + node.n * 0.119) % 1);
-          return <g key={node.n}>
-            <path d={`M${group.x} ${group.y}L${x} ${y}`} stroke={group.color} strokeWidth={1.5} opacity={0.1 + on * 0.5} />
-            <circle cx={lerp(group.x, x, travel)} cy={lerp(group.y, y, travel)} r={2.8} fill={group.color} opacity={on * Math.sin(travel * Math.PI)} />
-            <circle cx={x} cy={y} r={24 + pulse * 4} fill={group.color} opacity={on * 0.1} />
-            <circle cx={x} cy={y} r={20} fill={on > 0.5 ? '#132641' : '#0A101B'} stroke={on > 0.1 ? group.color : '#334155'} strokeWidth={1.6 + on} />
-            <text x={x} y={y + 5} textAnchor="middle" fill={on > 0.4 ? C.ink : '#64748B'} fontFamily={FONT_MONO} fontSize={13} fontWeight={700}>{String(node.n).padStart(2, '0')}</text>
-          </g>;
-        })}
-        {groups.map((group: ToolGroup) => {
-          const on = reveal(f, 5 + group.start * 2.8, 12);
-          return <g key={group.label} opacity={0.4 + on * 0.6}>
-            <circle cx={group.x} cy={group.y} r={33} fill="#0A1322" stroke={group.color} strokeWidth={2} />
-            <text x={group.x} y={group.y + 5} textAnchor="middle" fill={group.color} fontFamily={FONT_MONO} fontSize={20} fontWeight={800}>{group.count}</text>
-            <rect x={group.x - 41} y={group.y + 37} width={82} height={32} rx={8} fill={C.bg} />
-            <text x={group.x} y={group.y + 61} textAnchor="middle" fill={C.ink} fontSize={24} fontWeight={700}>{group.label}</text>
-          </g>;
-        })}
-        <g transform={`translate(${cx} ${cy})`}>
-          <rect x={-164} y={-74} width={328} height={148} rx={22} fill={C.blue} opacity={0.15 + pulse * 0.22} filter={`url(#s3-flare-${idx})`} />
-          <rect x={-164} y={-74} width={328} height={148} rx={22} fill={`url(#s3-chip-${idx})`} stroke={C.ice} strokeWidth={2} />
-          <path d="M-142-52H-101M101 52H142" stroke={C.ice} strokeWidth={3} />
-          <text x={0} y={-13} textAnchor="middle" fill={C.ink} fontSize={32} fontWeight={900}>DeepSeek Harness</text>
-          <text x={0} y={31} textAnchor="middle" fill={C.ice} fontFamily={FONT_MONO} fontSize={21} letterSpacing={4}>CORDIS CORE</text>
-          {Array.from({ length: 7 }, (_value: unknown, i: number) => <g key={i} stroke={C.ice} opacity={0.45} strokeWidth={2}><path d={`M${-115 + i * 38} -74V-87M${-115 + i * 38} 74V87`} /></g>)}
-        </g>
-        <g opacity={reveal(f, 56, 10)} transform={`translate(${lerp(256, cx, preset)} ${lerp(1272, 1015, preset)}) rotate(${lerp(-8, 0, preset)})`}>
-          <rect x={-131} y={-37} width={262} height={74} rx={13} fill="#132744" stroke={lock > 0.4 ? C.gold : C.ice} strokeWidth={2} />
-          <path d="M-111-16V16M-103-16V16M-95-16V16" stroke={C.ice} strokeWidth={2} />
-          <text x={18} y={8} textAnchor="middle" fill={C.ink} fontFamily={FONT_MONO} fontSize={28} fontWeight={800}>VIDEO PRESET</text>
-          <circle cx={113} cy={0} r={4} fill={lock > 0.4 ? C.gold : C.cyan} />
-        </g>
-        <path d={`M${cx} 978V936`} stroke={C.gold} strokeWidth={3} strokeDasharray="6 7" strokeDashoffset={-f * 3} opacity={preset} />
-        {[0, 1].map((i: number) => {
-          const t = ((f - 76 + i * 19) % 38 + 38) % 38 / 38;
-          return <ellipse key={i} cx={cx} cy={cy} rx={180 + t * 220} ry={120 + t * 250} fill="none" stroke={C.gold} strokeWidth={1.6} opacity={lock * (1 - t) * 0.5} />;
-        })}
-      </g>
-      <g opacity={reveal(f, 76, 16)} transform={`translate(0 ${(1 - reveal(f, 76, 16)) * 16})`}>
-        <path d="M80 1262H890" stroke="#263C5B" strokeWidth={1} />
-        <text x={80} y={1323} fill={C.ink} fontSize={37} fontWeight={800}>视频制作模式 <tspan fill={C.gold} fontFamily={FONT_MONO}>Preset</tspan></text>
-        <text x={80} y={1375} fill={C.muted} fontSize={27}>23 个 Cordis 工具插件，完整串联制作链路</text>
-      </g>
-    </svg>
-  </AbsoluteFill>;
+const Scene_scene_04: React.FC<CustomSceneProps> = ({scene}:CustomSceneProps) => {
+  const f=useCurrentFrame();const slot=ease(f/15);const doors=ease((f-6)/21);const hi=ease((f-12)/14);const y=528;
+  return <AbsoluteFill style={{background:'#1d191d'}}><svg viewBox='0 0 1080 1920' style={size}>
+    <rect width={W} height={500} fill='#71413b'/><circle cx={846} cy={275} r={172} fill='#ce9360'/><path d='M0 388l172-58 182 25 184-76 290 69 252-81v239H0z' fill='#573b40'/><Silt f={f} low={130} span={325}/>
+    <text x={55} y={166} fontSize={27} fontFamily={FONT_MONO} fill='#f1cf9d' letterSpacing={4}>04   /   PROTOCOLS</text><text x={47} y={286} fontSize={102} fontFamily={FONT_SERIF} fill={ivory}>通关</text>
+    <g transform='translate(858 432) scale(-1.02 1.02)'><Bearer x={0} y={0} s={1} f={f} reach={slot} lift={.18}/></g>
+    <path d='M0 362q92 35 185 31h703q93 4 192-31l-47 57-60 17H109l-63-18z' fill={ink}/><path d='M41 386l93 20h816l91-20' fill='none' stroke='#c29462' strokeWidth={4}/><rect x={0} y={434} width={W} height={78} fill='#4e322e'/><path d='M0 441h1080M0 502h1080' stroke='#af8050' strokeWidth={3}/><text x={50} y={485} fontFamily={FONT_SERIF} fontSize={35} fill={ivory}>4 种协议接入</text>
+    <path d='M728 438l20 28h70l19-28z' fill='#231c1c'/><g transform={`translate(${807-24*slot} ${335+113*slot}) rotate(${-55*(1-slot)})`}><path d='M-47-10h94l-13 20h-66z' fill='#c69955' stroke='#f3ce8b' strokeWidth={2}/><path d='M-17-6v12m15-12v12m15-12v12' stroke='#684632' strokeWidth={3}/></g>
+    <Plate y={y} src={scene.publicAssetFiles?.[0] ?? 'assets/edited/image-ui-02-llm-modal-208a-edited.png'} anchor={[.385,.251,.228,.043]} light={hi}/>
+    {[-1,1].map((dir:number):React.ReactElement=>{const x=dir===-1?0:1054;return <g key={dir} transform={`translate(${x+dir*23*doors} ${y-5})`}><rect width={26} height={uiHeight+10} fill='#774136'/><path d={`M7 0v${uiHeight+10}m13 0V0`} stroke='#b98856' strokeWidth={2}/>{seq(6).map((i:number):React.ReactElement=><circle key={i} cx={13} cy={37+i*112} r={4} fill={brass}/>)}</g>;})}
+    <path d='M76 1244h928' stroke='#896746' strokeWidth={2}/><g fontFamily={FONT_MONO} fill={ivory} fontSize={32}><text x={75} y={1307}>OpenAI Chat</text><text x={561} y={1307}>OpenAI Responses</text><text x={75} y={1380}>Anthropic Messages</text><text x={561} y={1380}>Gemini Generate</text></g>{seq(4).map((i:number):React.ReactElement=><path key={i} d={`M${48+i%2*486} ${1296+Math.floor(i/2)*73}l6-7 6 7-6 7z`} fill={brass} opacity={.35+.65*ease((f-i*4)/9)}/>)}
+  </svg></AbsoluteFill>;
 };
 
 export interface CustomSceneProps { scene: any; idx: number; total: number; beats: any[]; }
 export const BATCH_01_SCENES: Record<string, React.FC<CustomSceneProps>> = {
   'scene-01': Scene_scene_01,
   'scene-02': Scene_scene_02,
-  'scene-03': Scene_scene_03
+  'scene-03': Scene_scene_03,
+  'scene-04': Scene_scene_04
 };

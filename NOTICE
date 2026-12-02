@@ -65,4 +65,8 @@ Third-party notices (第三方开源出处)
 Ideas only (no code or text copied): FunClip (MIT, (c) 2023 Alibaba) — keep-only passages and transcript export;
 Lemo-Opuscar (code MIT; docs CC BY-NC 4.0) and OpenMontage (AGPL-3.0) — the narration check and music-window
 ideas were written from our own description; HyperFrames (Apache-2.0, HeyGen) — general practice of frame-seekable
-HTML5 rendering. The plugin is not affiliated with or endorsed by any of these projects.
+HTML5 rendering; manju-laoli-skill (MIT) — five-gate project lock, lock-before-shoot ledger, and local script preflight QC;
+shuohao-skills (Apache-2.0) — scene staging blocking to prevent cross-shot character axis flips;
+screen-creative-skills (MIT) — story emotion-arc self-review; awesome-manyu (CC0-1.0) — per-order cost anchoring.
+All story prompt templates and timeline preflight rules in this repository were written clean-room from scratch.
+The plugin is not affiliated with or endorsed by any of these projects.
