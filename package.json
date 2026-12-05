@@ -1,7 +1,7 @@
 {
   "name": "dsh-video-workbench",
-  "version": "0.9.0",
-  "description": "禾杨视频工坊（禾杨智绘出品）· 全智能体通用双引擎 AI 视频工作台 (DSH / Claude Code / Codex / WorkBuddy / Cursor / 无黑窗静默后台)：洁净室 V1.0.0 工业级八步制片导演舱（五道立项锁、三大赛道与漫剧3档改编模式、逐步骤输出合同校验与自动返修闭环、全8步默认接真大模型、三类资产三世变体、6项本地机检与时间线预检）、AI Agent 作战大屏三皮肤全适配（nova-deck / ink-loom / prism-lab）、安全预览沙箱（v2 指纹回执 + 短期 previewTicket 隔离）、:4399 /api/opc/* 本机直通接口与双键防静默扣费硬熔断、禾杨算力 + 本机 Magpie + 第三方 BYOK 双轨算力、「我的动漫形象」、AI 剪辑口播与 Vlog 高光、51 个 MCP & 49 个 Cordis 工具（含 story_director_pipeline / story_prompt_templates）、AI 看图画面自检、影核广场 (CinePulse Hub) MOTION.md 模板社区、全品类自适应 FFmpeg 节拍卡点与 48kHz 音效母带、参考视频左右分屏同步对比、多轨时间轴可视化微调、可选本地 TTS 一键依赖安装包。原创作者: Merziller (QQ: 1411574209 | 微信: Merziller | k26789228@gmail.com)",
+  "version": "2.0.0",
+  "description": "禾杨视频工坊（禾杨智绘出品）· 全智能体通用双引擎 AI 视频工作台 (DSH / Claude Code / Codex / WorkBuddy / Cursor / 无黑窗静默后台)：V2.0.0 工业级十步制片导演舱（Step 0A/0B AI 原创剧本写作与六维外科手术级润色 + 婚礼三世/小说漫剧3档/音乐MV/现代悬疑都市四大主赛道 + 逐步骤输出合同校验与自动返修闭环 + 8项本地机检与时间线预检）、三模式声画引擎（Seedance 2.0/2.5 15s 原生音画同出与真实 ffprobe 抽轨闪避混音 / 高燃旁白强拍快切 / 本机口型实验）、情感声纹锁 IndexTTS-2.5（根治跨语种 emoRefAudio 串音畸变 + 0.94x~1.08x 安全变速护栏 + 禁止静默降级 Edge-TTS）、电影级章节压屏花字与竖排金句 ASS 烧录引擎、免费本机 Magpie 多图锁脸与参考图拼板、AI Agent 作战大屏三皮肤全面适配（nova-deck / ink-loom / prism-lab）、安全预览沙箱（v2 指纹回执 + 短期 previewTicket 隔离）、:4399 /api/opc/* 本机直通接口与双键防静默扣费硬熔断、51 个 MCP & 49 个 Cordis 工具、影核广场 MOTION.md 模板社区、beat-analyzer.js 强拍快切与 48kHz 音效母带。原创作者: Merziller (QQ: 1411574209 | 微信: Merziller | k26789228@gmail.com)",
   "license": "MIT",
   "author": {
     "name": "Merziller",
@@ -77,6 +77,7 @@
     "docs/plaza-community.md",
     ".env.example",
     "README.md",
+    "CHANGELOG.md",
     "LICENSE",
     "NOTICE"
   ],

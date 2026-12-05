@@ -960,6 +960,17 @@
 .pk-select-s:empty {
   display: none;
 }
+
+/* Native <select> / <option> dark & light contrast guard across all skins (Windows Chromium fallback) */
+#pk-root select {
+  background-color: var(--pk-bg);
+  color: var(--pk-ink);
+}
+#pk-root select option,
+#pk-root select optgroup {
+  background-color: var(--pk-bg);
+  color: var(--pk-ink);
+}
 .pk-select.is-empty .pk-select-l {
   color: var(--pk-ink3);
 }

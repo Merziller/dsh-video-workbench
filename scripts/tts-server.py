@@ -84,16 +84,33 @@ def load_engine(root):
 
         if os.path.isfile(infer_v25) and os.path.isfile(cfg_yaml):
             from indextts.infer_v2_5 import IndexTTS2  # type: ignore
+            import gc
 
-            want_qwen_emo = os.environ.get("INDEXTTS_QWEN_EMO", "1") == "1" and os.path.isdir(
+            os.environ.setdefault("HF_HUB_OFFLINE", "1")
+            os.environ.setdefault("TRANSFORMERS_OFFLINE", "1")
+            want_qwen_emo = os.environ.get("INDEXTTS_QWEN_EMO", "0") == "1" and os.path.isdir(
                 os.path.join(ckpt_dir, "qwen0.6bemo4-merge")
             )
-            tts = IndexTTS2(
-                cfg_path=cfg_yaml,
-                model_dir=ckpt_dir,
-                use_bf16=True,
-                use_qwen_emo=want_qwen_emo,
-            )
+            try:
+                tts = IndexTTS2(
+                    cfg_path=cfg_yaml,
+                    model_dir=ckpt_dir,
+                    use_bf16=True,
+                    use_qwen_emo=want_qwen_emo,
+                )
+            except (OSError, MemoryError) as mem_exc:
+                if want_qwen_emo:
+                    print(f"[tts-server] qwen_emo load hit memory/pagefile limit ({mem_exc}); retrying with use_qwen_emo=False", flush=True)
+                    gc.collect()
+                    want_qwen_emo = False
+                    tts = IndexTTS2(
+                        cfg_path=cfg_yaml,
+                        model_dir=ckpt_dir,
+                        use_bf16=True,
+                        use_qwen_emo=False,
+                    )
+                else:
+                    raise
             STATE["tts"] = tts
             STATE["engine"] = "indextts25"
             STATE["version"] = "2.5"
@@ -153,6 +170,12 @@ EMOTION_PROMPT_MAP = {
 
 # IndexTTS-2.5 8-dim emotion vector: [happy, angry, sad, afraid, disgusted, melancholic, surprised, calm]
 EMOTION_VECTOR_MAP = {
+    "neutral": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.85],
+    "tender": [0.24, 0.0, 0.0, 0.0, 0.0, 0.08, 0.0, 0.56],
+    "sorrow": [0.0, 0.0, 0.56, 0.0, 0.0, 0.30, 0.0, 0.0],
+    "joy": [0.70, 0.0, 0.0, 0.0, 0.0, 0.0, 0.16, 0.0],
+    "intense": [0.42, 0.24, 0.0, 0.0, 0.0, 0.0, 0.24, 0.0],
+    "whisper": [0.0, 0.0, 0.06, 0.22, 0.0, 0.34, 0.0, 0.26],
     "高兴": [0.64, 0.0, 0.0, 0.0, 0.0, 0.0, 0.14, 0.0],
     "欢快热情": [0.68, 0.0, 0.0, 0.0, 0.0, 0.0, 0.12, 0.0],
     "开心": [0.64, 0.0, 0.0, 0.0, 0.0, 0.0, 0.14, 0.0],
@@ -181,6 +204,20 @@ EMOTION_VECTOR_MAP = {
 }
 
 
+def _stage_ascii_audio(src: str, prefix: str):
+    if not src or not os.path.exists(src):
+        return "", False
+    try:
+        src.encode("ascii")
+        return src, False
+    except UnicodeEncodeError:
+        ext = os.path.splitext(src)[1].lower() or ".wav"
+        fd, tmp = tempfile.mkstemp(prefix=f"dsh_{prefix}_", suffix=ext)
+        os.close(fd)
+        shutil.copy2(src, tmp)
+        return tmp, True
+
+
 def synthesize(payload):
     tts = STATE["tts"]
     text = (payload.get("text") or "").strip()
@@ -202,44 +239,62 @@ def synthesize(payload):
             else:
                 raise ValueError(f"speaker reference not found (voices/ 目录为空，请放入任意 5~10 秒人声 WAV 或重新试听自动生成默认参考音): {spk}")
 
+    # Double-insurance guard: never mix external cross-speaker / foreign-language `情感参考/*.wav`
+    # into a Chinese speaker unless caller explicitly confirmed same speaker.
+    if emo_audio and not bool(payload.get("confirm_same_speaker_emo_ref")):
+        norm_emo = str(emo_audio).replace("\\", "/").lower()
+        if "/情感参考/" in norm_emo or "情感参考/" in norm_emo or "/emotion_ref" in norm_emo:
+            emo_audio = ""
+
+    staged_spk, spk_is_tmp = _stage_ascii_audio(spk, "spk")
+    staged_emo, emo_is_tmp = _stage_ascii_audio(emo_audio, "emo") if emo_audio else ("", False)
     fd, tmp_out = tempfile.mkstemp(prefix="dsh_srv_", suffix=".wav")
     os.close(fd)
-    kwargs = {
-        "spk_audio_prompt": spk,
-        "text": text,
-        "output_path": tmp_out,
-        "verbose": False,
-    }
-    if STATE["version"] == "2.5":
-        kwargs["lang"] = detect_lang_code(text, payload.get("lang") or "")
-        dur_factor = payload.get("duration_factor")
-        if dur_factor is not None:
-            kwargs["duration_factor"] = max(0.5, min(2.0, float(dur_factor)))
+    try:
+        kwargs = {
+            "spk_audio_prompt": staged_spk or spk,
+            "text": text,
+            "output_path": tmp_out,
+            "verbose": False,
+        }
+        if STATE["version"] == "2.5":
+            kwargs["lang"] = detect_lang_code(text, payload.get("lang") or "")
+            dur_factor = payload.get("duration_factor")
+            if dur_factor is not None:
+                kwargs["duration_factor"] = max(0.94, min(1.08, float(dur_factor)))
 
-    emo_alpha = float(payload.get("emo_alpha", 0.85))
-    if isinstance(emo_vector, list) and len(emo_vector) == 8:
-        kwargs["emo_vector"] = [float(x) for x in emo_vector]
-        kwargs["emo_alpha"] = emo_alpha
-    elif emo_audio and os.path.exists(emo_audio):
-        kwargs["emo_audio_prompt"] = emo_audio
-        kwargs["emo_alpha"] = float(payload.get("emo_alpha", 0.7))
-    elif emotion and emotion not in ("平静", "neutral"):
-        if emotion in EMOTION_VECTOR_MAP and STATE["version"] == "2.5":
-            kwargs["emo_vector"] = list(EMOTION_VECTOR_MAP[emotion])
+        emo_alpha = max(0.2, min(1.0, float(payload.get("emo_alpha", 0.72))))
+        if staged_emo and os.path.exists(staged_emo):
+            kwargs["emo_audio_prompt"] = staged_emo
             kwargs["emo_alpha"] = emo_alpha
-        elif STATE["use_qwen_emo"]:
-            kwargs["use_emo_text"] = True
-            kwargs["emo_text"] = EMOTION_PROMPT_MAP.get(emotion, emotion)
+        elif isinstance(emo_vector, list) and len(emo_vector) == 8:
+            kwargs["emo_vector"] = [float(x) for x in emo_vector]
             kwargs["emo_alpha"] = emo_alpha
+        elif emotion and emotion not in ("平静", "neutral"):
+            emo_lookup = EMOTION_VECTOR_MAP.get(emotion) or EMOTION_VECTOR_MAP.get(emotion.lower())
+            if emo_lookup and STATE["version"] == "2.5":
+                kwargs["emo_vector"] = list(emo_lookup)
+                kwargs["emo_alpha"] = emo_alpha
+            elif STATE["use_qwen_emo"]:
+                kwargs["use_emo_text"] = True
+                kwargs["emo_text"] = EMOTION_PROMPT_MAP.get(emotion, emotion)
+                kwargs["emo_alpha"] = emo_alpha
 
-    with LOCK:
-        tts.infer(**kwargs)
+        with LOCK:
+            tts.infer(**kwargs)
 
-    if not os.path.exists(tmp_out) or os.path.getsize(tmp_out) < 1000:
-        raise RuntimeError(f"IndexTTS-{STATE['version']} produced no audio")
-    os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
-    shutil.move(tmp_out, out)
-    return out
+        if not os.path.exists(tmp_out) or os.path.getsize(tmp_out) < 1000:
+            raise RuntimeError(f"IndexTTS-{STATE['version']} produced no audio")
+        os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
+        shutil.move(tmp_out, out)
+        return out
+    finally:
+        for p, flag in ((staged_spk, spk_is_tmp), (staged_emo, emo_is_tmp), (tmp_out, True)):
+            if flag and p and os.path.exists(p):
+                try:
+                    os.remove(p)
+                except OSError:
+                    pass
 
 
 class Handler(BaseHTTPRequestHandler):

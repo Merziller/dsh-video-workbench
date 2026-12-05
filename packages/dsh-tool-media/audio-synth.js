@@ -395,19 +395,43 @@ export async function mixVideoAudio({ projectDir, script, assetsManifest, output
   const proceduralCues = []
   const customSfxEvents = []
 
+  const isNativeAudioVideo =
+    script?.audioVisualMode === 'native_audio_video' ||
+    script?.narrationMode === 'native-audio-video' ||
+    script?.narrationMode === 'native_audio_video'
+
   for (const scene of script.scenes || []) {
     const startSec = Number(scene.startSec || 0)
-    const leadSec = Number.isFinite(Number(scene.voiceLeadSec)) ? Number(scene.voiceLeadSec) : 0.3
-    const chosenRelVoice =
-      scene.masteredAudioFile &&
-      existsSync(isAbsolute(scene.masteredAudioFile) ? scene.masteredAudioFile : resolve(absDir, scene.masteredAudioFile))
-        ? scene.masteredAudioFile
-        : scene.audioFile
-    if (chosenRelVoice) {
-      const absAudio = isAbsolute(chosenRelVoice) ? chosenRelVoice : resolve(absDir, chosenRelVoice)
-      if (existsSync(absAudio)) {
-        voiceEvents.push({ path: absAudio, delayMs: Math.max(0, Math.round((startSec + leadSec) * 1000)) })
-      }
+    const leadSec = isNativeAudioVideo
+      ? (Number.isFinite(Number(scene.voiceLeadSec)) ? Number(scene.voiceLeadSec) : 0)
+      : (Number.isFinite(Number(scene.voiceLeadSec)) ? Number(scene.voiceLeadSec) : 0.3)
+    const resolveIfExists = (relOrAbs) => {
+      if (!relOrAbs) return ''
+      const abs = isAbsolute(relOrAbs) ? relOrAbs : resolve(absDir, relOrAbs)
+      return existsSync(abs) ? abs : ''
+    }
+    let absAudio = ''
+    let isNativeTrack = false
+    if (isNativeAudioVideo) {
+      absAudio =
+        resolveIfExists(scene.nativeAudioFile) ||
+        resolveIfExists(scene.extractedAudioPath) ||
+        resolveIfExists(scene.masteredAudioFile) ||
+        resolveIfExists(scene.audioFile)
+      isNativeTrack = Boolean(absAudio)
+    } else {
+      const chosenRelVoice =
+        scene.masteredAudioFile && resolveIfExists(scene.masteredAudioFile)
+          ? scene.masteredAudioFile
+          : scene.audioFile
+      absAudio = resolveIfExists(chosenRelVoice)
+    }
+    if (absAudio) {
+      voiceEvents.push({
+        path: absAudio,
+        delayMs: Math.max(0, Math.round((startSec + leadSec) * 1000)),
+        isNativeTrack,
+      })
     }
 
     const cues = Array.isArray(scene.sfxCues) ? scene.sfxCues : []
@@ -500,7 +524,9 @@ export async function mixVideoAudio({ projectDir, script, assetsManifest, output
   const rawBgmVol = Number(script?.bgm?.volume)
   const bgmVol = isPureMvNoVoice
     ? (Number.isFinite(rawBgmVol) && rawBgmVol >= 0.72 && rawBgmVol <= 1.25 ? rawBgmVol : Math.max(1.0, audioProf.bgmVolMv || 1.0))
-    : (Number.isFinite(rawBgmVol) && rawBgmVol >= 0.20 && rawBgmVol <= 0.85 ? rawBgmVol : isBeatSyncVoice ? Math.max(audioProf.bgmVolVoice, 0.44) : audioProf.bgmVolVoice)
+    : isNativeAudioVideo
+      ? (Number.isFinite(rawBgmVol) && rawBgmVol >= 0.18 && rawBgmVol <= 0.90 ? rawBgmVol : Math.max(audioProf.bgmVolVoice || 0.42, 0.48))
+      : (Number.isFinite(rawBgmVol) && rawBgmVol >= 0.20 && rawBgmVol <= 0.85 ? rawBgmVol : isBeatSyncVoice ? Math.max(audioProf.bgmVolVoice, 0.44) : audioProf.bgmVolVoice)
   // 配乐从精彩处开始: the user's song starts at the bar line chosen when the film was cut (script.bgm.startSec); a song
   // entering mid-phrase gets a slightly longer fade-in
   const bgmStartSec = hasBgm ? await resolveMusicStartSec({ script, absDir, absBgm, bgmPath, bgmSource, totalSec }) : 0
@@ -518,15 +544,23 @@ export async function mixVideoAudio({ projectDir, script, assetsManifest, output
       bgmLinearGainDb = Math.max(-14, Math.min(8, masterLufs - 0.35 - bgmStats.lufs))
     }
   }
-  const bgmDuckRatio = audioProf.bgmDuckRatio || 2.6
+  const rawDuckRatio = Number(script?.bgm?.duckRatio)
+  const bgmDuckRatio =
+    isNativeAudioVideo && Number.isFinite(rawDuckRatio) && rawDuckRatio >= 1.5 && rawDuckRatio <= 6
+      ? rawDuckRatio
+      : isNativeAudioVideo
+        ? Math.max(audioProf.bgmDuckRatio || 2.6, 3.0)
+        : (audioProf.bgmDuckRatio || 2.6)
   const sfxBusBoost = isPureMvNoVoice ? (audioProf.sfxBoostMv || 1.32) : (audioProf.sfxBoostVoice || 1.12)
 
   // Environmental bed: the sound of the place on screen (wind, river, rain, crowd, street, room…) per shot, from
-  // `scene.ambience`. It joins the music bus before the voice / SFX ducking, so it dips under speech like the music
-  // and fills the gaps between lines; shots without a place (`none`) stay silent. Opt out with script.ambienceBed=false.
-  // A film with neither voice nor music gets no bed (the master normaliser would lift a lone bed to full loudness).
+  // `scene.ambience`. In `native_audio_video` mode, the clips already carry authentic native foley & environmental sound,
+  // so synthetic ambience bed stays off unless explicitly opted in (`script.ambienceBed === true`).
   let ambience = null
-  const ambienceOff = script?.ambienceBed === false || String(script?.audioSpec?.ambience || '').toLowerCase() === 'off'
+  const ambienceOff =
+    script?.ambienceBed === false ||
+    String(script?.audioSpec?.ambience || '').toLowerCase() === 'off' ||
+    (isNativeAudioVideo && script?.ambienceBed !== true)
   if (!ambienceOff && (voiceEvents.length > 0 || hasBgm)) {
     const segments = planAmbienceSegments(script.scenes || [], totalSec, { genre: script?.genre, fps: Number(script?.fps) || 30 })
     if (segments.length) {
@@ -556,8 +590,9 @@ export async function mixVideoAudio({ projectDir, script, assetsManifest, output
   for (const v of voiceEvents) {
     args.push('-i', v.path)
     const lbl = `v${idx}`
+    const vGain = v.isNativeTrack ? '1.00' : '1.06'
     filters.push(
-      `[${idx}:a]aresample=${SR},aformat=sample_fmts=fltp:channel_layouts=stereo,adelay=${v.delayMs}|${v.delayMs},volume=1.06,${padToEnd}[${lbl}]`,
+      `[${idx}:a]aresample=${SR},aformat=sample_fmts=fltp:channel_layouts=stereo,adelay=${v.delayMs}|${v.delayMs},volume=${vGain},${padToEnd}[${lbl}]`,
     )
     voiceLabels.push(`[${lbl}]`)
     idx++
@@ -626,7 +661,12 @@ export async function mixVideoAudio({ projectDir, script, assetsManifest, output
     if (bgmStreamForMix) {
       filters.push('[voices]asplit=2[v_out][v_sc]')
       mixInputs.push('[v_out]')
-      filters.push(`${bgmStreamForMix}[v_sc]sidechaincompress=threshold=0.062:ratio=${bgmDuckRatio.toFixed(2)}:attack=18:release=240:knee=4,${STEREO}[bgm_vduck]`)
+      const duckThreshold = isNativeAudioVideo ? '0.055' : '0.062'
+      const duckAttack = isNativeAudioVideo ? '14' : '18'
+      const duckRelease = isNativeAudioVideo ? '280' : '240'
+      filters.push(
+        `${bgmStreamForMix}[v_sc]sidechaincompress=threshold=${duckThreshold}:ratio=${bgmDuckRatio.toFixed(2)}:attack=${duckAttack}:release=${duckRelease}:knee=4,${STEREO}[bgm_vduck]`,
+      )
       bgmStreamForMix = '[bgm_vduck]'
     } else {
       mixInputs.push('[voices]')
@@ -763,6 +803,9 @@ export async function mixVideoAudio({ projectDir, script, assetsManifest, output
     ok: true,
     outputPath: outWav,
     durationSec: probe.durationSec,
+    audioVisualMode: isNativeAudioVideo ? 'native_audio_video' : (script?.audioVisualMode || ''),
+    nativeAudioTrackCount: voiceEvents.filter((v) => v.isNativeTrack).length,
+    bgmDuckingApplied: Boolean(hasBgm && voiceEvents.length > 0),
     voiceCount: voiceEvents.length,
     sfxCount: proceduralCues.length + customSfxEvents.length,
     bgmUsed: hasBgm ? bgmPath : '',
@@ -783,4 +826,76 @@ export async function mixVideoAudio({ projectDir, script, assetsManifest, output
     masterTruePeak: masterStats?.truePeak ?? null,
     ...(mixRetries ? { mixRetries } : {}),
   }
+}
+
+/**
+ * Convenience helper for `native_audio_video` mode (Seedance 2.0/2.5, Kling 2.6 Audio, Sora 2, Veo 3):
+ * keeps each video clip's extracted native dialogue + foley track intact at exact clip offsets,
+ * applies smart sidechain ducking onto the background score (BGM), and outputs a broadcast-ready WAV.
+ */
+export async function mixNativeAudioWithBgm({
+  projectDir,
+  clips = [],
+  bgmPath = '',
+  bgmStartSec = 0,
+  bgmVolume = 0.48,
+  duckRatio = 3.0,
+  totalDurationSec = 0,
+  outputPath = '',
+  fps = 30,
+  signal,
+  onChild,
+  writeStems = false,
+  stemsDir = '',
+} = {}) {
+  const scenes = []
+  let cursor = 0
+  for (let i = 0; i < clips.length; i++) {
+    const c = clips[i] || {}
+    const dur = Math.max(0.5, Number(c.durationSec) || 5)
+    const startSec = Number.isFinite(Number(c.startSec)) ? Number(c.startSec) : cursor
+    const nativeAudio = String(c.nativeAudioFile || c.extractedAudioPath || c.audioFile || '').trim()
+    scenes.push({
+      id: c.id || `clip-${i + 1}`,
+      startSec,
+      durationSec: dur,
+      voiceLeadSec: 0,
+      ...(nativeAudio ? { nativeAudioFile: nativeAudio } : {}),
+      sfxCues: Array.isArray(c.sfxCues) ? c.sfxCues : [],
+    })
+    cursor = Math.max(cursor, startSec + dur)
+  }
+  const computedTotal = Math.max(1, Number(totalDurationSec) || cursor || 10)
+  const hasExplicitBgm = Boolean(String(bgmPath || '').trim())
+  const script = {
+    title: 'native-audio-video-mix',
+    fps,
+    totalDurationSec: computedTotal,
+    audioVisualMode: 'native_audio_video',
+    narrationMode: 'native-audio-video',
+    ambienceBed: false,
+    bgmMode: hasExplicitBgm ? 'uploaded' : 'none',
+    bgm: hasExplicitBgm
+      ? {
+          enabled: true,
+          mode: 'uploaded',
+          path: bgmPath,
+          uploadedPath: bgmPath,
+          startSec: Number(bgmStartSec) || 0,
+          volume: Number(bgmVolume) || 0.48,
+          duckRatio: Number(duckRatio) || 3.0,
+        }
+      : { enabled: false, mode: 'none' },
+    scenes,
+  }
+  return mixVideoAudio({
+    projectDir,
+    script,
+    assetsManifest: { items: [] },
+    outputPath,
+    signal,
+    onChild,
+    writeStems,
+    stemsDir,
+  })
 }

@@ -102,6 +102,8 @@ import {
   getPlazaTemplate,
   GENRE_PROFILES,
   listDirectorPromptCatalog,
+  MODEL_PRIORITY_GUIDE,
+  PROMPT_SYSTEM_VERSION,
   listGenresForPrompt,
   listPlazaTemplates,
   listStagedCloudAssets,
@@ -2755,12 +2757,14 @@ export async function handleWorkbenchApiRequest(req, opts = {}) {
       const customOverrides = body.customOverrides && typeof body.customOverrides === 'object' ? body.customOverrides : null
       if (action === 'export_json') {
         const json = exportTemplatesJson(customOverrides, { preset, adaptMode, projectLock })
-        return jsonResponse({ ok: true, preset, adaptMode, charCount: json.length, json })
+        return jsonResponse({ ok: true, version: PROMPT_SYSTEM_VERSION, modelPriorityGuide: MODEL_PRIORITY_GUIDE, preset, adaptMode, charCount: json.length, json })
       }
       if (action === 'get' || action === 'assemble') {
         const systemPrompt = getDirectorSystemPrompt({ step, preset, adaptMode, projectLock, customOverrides })
         return jsonResponse({
           ok: true,
+          version: PROMPT_SYSTEM_VERSION,
+          modelPriorityGuide: MODEL_PRIORITY_GUIDE,
           step,
           preset,
           adaptMode,

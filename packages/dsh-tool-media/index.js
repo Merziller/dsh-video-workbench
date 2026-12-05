@@ -153,7 +153,9 @@ import {
   getDirectorSystemPrompt,
   listDirectorPromptCatalog,
   loadTemplatesFromFile,
+  MODEL_PRIORITY_GUIDE,
   normalizeStepKey,
+  PROMPT_SYSTEM_VERSION,
   saveTemplatesToFile,
   STEP_SCHEMAS,
   STORY_PRESETS,
@@ -1542,9 +1544,12 @@ export function apply(ctx) {
         lyrics: { type: 'string', description: 'Optional lyrics for Suno / MiniMax Music.' },
         tags: { type: 'string', description: 'Optional musical style tags.' },
         title: { type: 'string', description: 'Optional asset/song title.' },
-        durationSec: { type: 'number', description: 'Optional target duration in seconds (e.g. 5 or 10 for video).' },
+        durationSec: { type: 'number', description: 'Optional target duration in seconds (4~15s for Seedance 2.0/2.5 / Sora 2, 5/10s for Kling).' },
         aspectRatio: { type: 'string', description: 'Aspect ratio (16:9, 9:16, 1:1).' },
         imageUrl: { type: 'string', description: 'Optional first-frame reference image URL for image-to-video.' },
+        generateAudio: { type: 'boolean', description: 'Enable native audio-video generation (Seedance 2.0/2.5 generate_audio, Kling 2.6 sound="on", Sora 2/Veo 3 with_audio).' },
+        withAudio: { type: 'boolean', description: 'Alias of generateAudio for native audio-video generation.' },
+        keepNativeAudio: { type: 'boolean', description: 'Probe & extract native audio track via FFprobe/FFmpeg after video download (default true).' },
         instrumental: { type: 'boolean', description: 'Pure instrumental music without vocals (Suno/Custom).' },
         sceneId: { type: 'string', description: 'Optional scene ID to auto-bind generated image/video into.' },
         autoBindToScript: { type: 'boolean', description: 'Automatically bind generated BGM/visual into script.json (default true).' },
@@ -1682,7 +1687,7 @@ export function apply(ctx) {
   registerTool(ctx, {
     name: 'story_prompt_templates',
     description:
-      'Inspect, dynamically assemble, export, or hot-reload Heyang Video Workbench V1.0.0 industrial clean-room director prompt templates across all 3 tracks (AI Wedding Film / Comic Drama 3 adapt modes / Custom Music MV) and Step 1~8 JSON schemas & self-checklists.',
+      'Inspect, dynamically assemble, export, or hot-reload Heyang Video Workbench V2.0.0 industrial clean-room director prompt templates across all 4 tracks (AI Wedding Film / 3D Xuanhuan Comic Drama 3 adapt modes / Modern Urban Suspense / Custom Music MV), AI Script Writing (step0a) & Six-Dimension Script Polishing (step0b), Step 1~8 JSON schemas, self-checklists, and V2.0 model priority guide.',
     parameters: {
       type: 'object',
       properties: {
@@ -1693,12 +1698,12 @@ export function apply(ctx) {
         },
         step: {
           type: 'string',
-          description: 'Target step key (step1_script..step8_assembly_notes or 1..8) for get/assemble.',
+          description: 'Target step key (step0a_script_writing, step0b_script_polish, step1_script..step8_assembly_notes or 0a/0b/1..8) for get/assemble.',
         },
         preset: {
           type: 'string',
           enum: Object.values(STORY_PRESETS),
-          description: 'Track preset: wedding_film | comic_drama | music_mv.',
+          description: 'Track preset: wedding_film | comic_drama | urban_suspense | music_mv.',
         },
         adaptMode: {
           type: 'string',
@@ -1732,6 +1737,8 @@ export function apply(ctx) {
         const schema = STEP_SCHEMAS[stepKey]
         return {
           ok: true,
+          version: PROMPT_SYSTEM_VERSION,
+          modelPriorityGuide: MODEL_PRIORITY_GUIDE,
           step: stepKey,
           preset: args.preset || args.projectLock?.preset || STORY_PRESETS.WEDDING_FILM,
           adaptMode: args.adaptMode || args.projectLock?.adaptMode || COMIC_ADAPT_MODES.MODERATE,
@@ -1782,6 +1789,8 @@ export {
   getPlazaTemplate,
   getStoryPipelineState,
   listDirectorPromptCatalog,
+  MODEL_PRIORITY_GUIDE,
+  PROMPT_SYSTEM_VERSION,
   listPlazaTemplates,
   listStagedCloudAssets,
   loadCloudMediaConfig,

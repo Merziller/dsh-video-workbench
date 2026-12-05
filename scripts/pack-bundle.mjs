@@ -113,7 +113,11 @@ const requiredEntries = [
   'package/packages/dsh-tool-media/prompts/track-wedding.js',
   'package/packages/dsh-tool-media/prompts/track-comic-drama.js',
   'package/packages/dsh-tool-media/prompts/track-music-mv.js',
+  'package/packages/dsh-tool-media/prompts/track-urban-suspense.js',
+  'package/packages/dsh-tool-media/prompts/model-routing.js',
+  'package/packages/dsh-tool-media/prompts/script-craft.js',
   'package/packages/dsh-tool-media/prompts/step-schemas.js',
+  'package/packages/dsh-tool-media/beat-analyzer.js',
   'package/packages/dsh-tool-media/timeline-preflight.js',
   'package/packages/dsh-tool-media/story-production-pipeline.js',
   'package/packages/dsh-web-video-workbench/lib/preview-capability.js',
@@ -123,6 +127,7 @@ const requiredEntries = [
   'package/LICENSE',
   'package/NOTICE',
   'package/README.md',
+  'package/CHANGELOG.md',
 ]
 for (const reqEntry of requiredEntries) {
   if (!entries.includes(reqEntry)) {
@@ -132,6 +137,7 @@ for (const reqEntry of requiredEntries) {
 
 const forbiddenPatterns = [
   /^package\/\.env$/,
+  /^package\/\.dsh-video-[^/]+\.json$/i,
   /^package\/node_modules\//,
   /^package\/\.dsh-home\//,
   /^package\/\.tmp\//,

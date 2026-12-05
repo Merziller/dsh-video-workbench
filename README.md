@@ -1,4 +1,4 @@
-# 🎬 禾杨视频工坊 · DSH Video Workbench (`dsh-video-workbench` · v0.9.0)
+# 🎬 禾杨视频工坊 · DSH Video Workbench (`dsh-video-workbench` · v2.0.0)
 
 > **全智能体通用双引擎 AI 视频全链路工作台（不限 DSH！支持 DeepSeek Harness · Claude Code · OpenAI Codex CLI · WorkBuddy · Cursor · Windsurf · Cline · Antigravity · 无黑窗静默后台独立网页）**  
 > **Universal Multi-Agent Dual-Engine AI Video Studio — CinePulse Hub (影核广场) `MOTION.md` Template Plaza, Cross-Genre Adaptive Beat-Sync & 48kHz SFX Mastering, Reference vs Remake Split/Curtain Sync Compare Player, 4-Track Visual Timeline, Optional BYOK Cloud Image/Video/Music (`Seedream` / `Seedance` / `Kling` / `Flux` / `Suno` / `MiniMax` + Open Custom HTTP Protocol), & Optional 1-Click Local TTS Installer**
@@ -13,6 +13,29 @@
 [![Gmail: k26789228@gmail.com](https://img.shields.io/badge/Gmail-k26789228%40gmail.com-EA4335.svg)](#-联系作者与原创版权声明-author--copyright)
 
 > 🛡️ **原创开源署名声明**：**禾杨视频工坊** 由 **Merziller（子墨）** 与旗下 **绍兴市柯桥区禾杨智绘软件开发工作室（禾杨智绘）** 原创研发，依据 [MIT 协议](./LICENSE) 免费开源（`Copyright (c) 2026 绍兴市柯桥区禾杨智绘软件开发工作室 & Merziller (子墨)`）。任何二次分发、修改、打包、转载或商业/演示使用，**必须完整保留双重版权署名与联系方式（出品：绍兴市柯桥区禾杨智绘软件开发工作室 ｜ 作者：`Merziller` ｜ QQ：`1411574209` ｜ 微信：`Merziller` ｜ Gmail：`k26789228@gmail.com` ｜ 官方仓库：`https://github.com/Merziller/dsh-video-workbench`）**，严禁抹除署名冒充原创。商业免配整合包与企业定制由工作室官方提供。详见 [`NOTICE`](./NOTICE)。
+
+---
+
+## 🆕 `v2.0.0` 正式封版更新：V2.0 全 10 步工业制片指令 · 情感声纹锁 IndexTTS-2.5 · Seedance 2.0 15s 原生音画同出 · 电影花字/竖排金句引擎 · 强拍快切与三皮肤导演舱升级
+
+> - **🎬 V2.0.0 全 10 步工业制片指令体系（新增 Step 0A / Step 0B 剧本工坊 + 四大主赛道）**：
+>   - 新增双剧本前置工坊：`step0a_script_writing`（AI 原创剧本写作）与 `step0b_script_polish`（六维外科手术级多轮润色），强化黄金前 3 秒留人钩子、结尾强留存/互动钩子、可见性三角、双通道微表情与打斗冲击动力学；
+>   - 新增第 4 主赛道 `urban_suspense`（现代悬疑都市爽剧），与 **AI 婚礼三生三世微电影**、**小说/推文漫剧 3 档改编**、**定制音乐 MV** 并行协同，向下 100% 兼容 V1.0 全部接口；
+>   - 内置 `model-routing.js` 工业模型优先级路由指南与 8+ 项本地机检（新增 I2V 静态外貌堆砌拦截、180° 越轴拦截与首尾钩子预警）。
+> - **🔊 情感声纹锁 `IndexTTS-2.5` 去串音防拉速**：
+>   - 根治跨人/跨语种 `emoRefAudio` 串音与畸变问题，提供 6 维情感向量规范化（`neutral / tender / sorrow / joy / intense / whisper`）；
+>   - `targetDurationSec` 安全变速护栏严格钳制在 `0.94x ~ 1.08x`，彻底告别机器拉速失真；
+>   - 配音引擎分级保护：本机 `IndexTTS-2.5` 可用时硬拦截静默降级 `Edge-TTS`（`TTS_SILENT_DOWNGRADE_BLOCKED`）。
+> - **🎥 `Seedance 2.0/2.5` 15s 原生音画同出 & 原生音轨提取混音**：
+>   - 完整适配 `Seedance 2.0/2.5`（4~15s + `generate_audio` + 首尾帧 + 多参考图 + V2V）、可灵 2.6（`sound=on`）、Sora 2（`with_audio`）原生音画请求协议；
+>   - 视频下载后由真实 `ffprobe` 实测音频流并自动抽取原生音轨（彻底根除 `hasAudioTrack: false` 误判），与高燃 BGM 侧链闪避混音直出影院级成片。
+> - **✍️ 电影章节压屏花字 & 竖排金句引擎**：
+>   - 内置 `buildCinemaTitleOverlayAss` / `renderCinemaTitleOverlayOnVideo`，支持三世入场大字章节卡与悲情竖排金句 ASS 自动排版（精准适配 16:9 / 9:16 平台安全区），由本地 FFmpeg 零依赖高保真烧录。
+> - **🥁 `beat-analyzer.js` 强拍快切 + 免费 Magpie 多图锁脸 + 导演舱三皮肤/三声画模式全面修复**：
+>   - 新增三模式声画切换：**模式 S · 音画同出（首推）** / **模式 A · 高燃旁白强拍快切** / **模式 B · 本机口型实验（含动态长镜头防呆警示）**；
+>   - 支持免费本机 Magpie 多图锁脸与纯 JS PNG 多图参考拼板；
+>   - 深度修复 **棱镜实验室 (`prism-lab`)**、**星舰剪辑甲板 (`nova-deck`)** 与 **墨韵织机 (`ink-loom`)** 三皮肤导演舱布局与交互一致性。
+> - **🎬 V2.0.0 官方宣传片**：[`heyang-video-workbench-v2-promo-16x9.mp4`](https://github.com/Merziller/dsh-video-workbench/releases/download/v2.0.0/heyang-video-workbench-v2-promo-16x9.mp4)（详见 [`CHANGELOG.md`](./CHANGELOG.md)）。
 
 ---
 
@@ -120,9 +143,11 @@
 > - **仓库内教程视频**：[`docs/tutorial/dsh-video-workbench-tutorial.mp4`](./docs/tutorial/dsh-video-workbench-tutorial.mp4)（1080P · 3 分 17 秒 · 由本插件全链路自动生成）
 >   - 📌 这段教程录制于 v0.5 旧版界面，按钮位置和现在不同；现在的界面操作请以下文「三、工作台使用指南」为准。
 > - **GitHub Release 高速直链下载**：
->   - 插件全能单包：[`dsh-video-workbench-0.9.0.tgz`](https://github.com/Merziller/dsh-video-workbench/releases/download/v0.9.0/dsh-video-workbench-0.9.0.tgz)
->   - 可选本地配音一键安装包（`Edge-TTS` / `IndexTTS-2.5` / `GPT-SoVITS`）：[`dsh-tts-installer-pack-0.9.0.zip`](https://github.com/Merziller/dsh-video-workbench/releases/download/v0.9.0/dsh-tts-installer-pack-0.9.0.zip)
->   - 1080P 教程成片：[`dsh-video-workbench-tutorial.mp4`](https://github.com/Merziller/dsh-video-workbench/releases/download/v0.6.0/dsh-video-workbench-tutorial.mp4)
+>   - 插件全能单包：[`dsh-video-workbench-2.0.0.tgz`](https://github.com/Merziller/dsh-video-workbench/releases/download/v2.0.0/dsh-video-workbench-2.0.0.tgz)
+>   - Windows 免安装绿色首发包：[`禾杨视频工坊_v2.0.0_Win64免安装绿色版.zip`](https://github.com/Merziller/dsh-video-workbench/releases/tag/v2.0.0)
+>   - 可选本地配音一键安装包（`Edge-TTS` / `IndexTTS-2.5` / `GPT-SoVITS`）：[`dsh-tts-installer-pack-2.0.0.zip`](https://github.com/Merziller/dsh-video-workbench/releases/download/v2.0.0/dsh-tts-installer-pack-2.0.0.zip)
+>   - V2.0.0 16:9 官方宣传片：[`heyang-video-workbench-v2-promo-16x9.mp4`](https://github.com/Merziller/dsh-video-workbench/releases/download/v2.0.0/heyang-video-workbench-v2-promo-16x9.mp4)
+>   - 1080P 教程成片：[`dsh-video-workbench-tutorial.mp4`](https://github.com/Merziller/dsh-video-workbench/releases/download/v2.0.0/dsh-video-workbench-tutorial.mp4)
 > - **✨ `v0.5.0` 重磅新能力**：
 >   1. **🔇 无黑窗后台静默守护**：Windows 双击 `start-workbench.cmd` / `start-workbench.vbs` 自动隐藏 CMD 黑窗并在后台静默常驻 `http://127.0.0.1:4399`，双击 `stop-workbench.cmd` 或 `node bin/dsh-video-cli.mjs stop` 优雅停止；
 >   2. **🏛 影核广场 · CinePulse Hub**：内置 & 社区开放 `MOTION.md` 爆款模板广场（首批实产 5 大高频题材高质量模板：历史高燃卡点 / 科技旗舰发布会 / SaaS 实操教程 / 深度科普拆解 / 数据榜单洞察），支持一键复刻与发布分享；
@@ -137,6 +162,8 @@
 ---
 
 ## 📖 目录 / Table of Contents
+- [🆕 v2.0.0 正式封版更新：全 10 步工业指令 · IndexTTS-2.5 声纹锁 · Seedance 2.0 音画同出 · 电影花字引擎](#-v200-正式封版更新v20-全-10-步工业制片指令--情感声纹锁-indextts-25--seedance-20-15s-原生音画同出--电影花字竖排金句引擎--强拍快切与三皮肤导演舱升级)
+- [🆕 v0.9.0 更新：洁净室 V1.0.0 八步导演舱 · 安全预览沙箱 · /api/opc/* 双键硬熔断](#-v090-更新洁净室-v100-工业级八步制片导演舱--三皮肤原生适配--安全预览沙箱--4399-apiopc-双键硬熔断)
 - [🆕 v0.8.0 更新：长视频拆条 · 配乐从精彩处开始 · 配音回听校验 · 片尾声明改为可选](#-v080-更新长视频拆条--配乐从精彩处开始--配音回听校验--片尾声明改为可选)
 - [🆕 v0.7.0 更新：我的动漫形象讲解员 · AI 剪辑你自己的素材 · 模板填空](#-v070-更新我的动漫形象讲解员--ai-剪辑你自己的素材--模板填空--由当前智能体代写)
 - [🆕 v0.6.0 更新：全新「AI Agent 作战大屏」界面（三套皮肤）](#-v060-更新全新ai-agent-作战大屏界面三套皮肤自由切换)
@@ -553,7 +580,15 @@ node scripts/pack-bundle.mjs
 ## 🌐 八、English Documentation
 
 ### Overview
-**禾杨视频工坊 · DSH Video Workbench (`dsh-video-workbench` v0.9.0)** — 禾杨智绘出品 (studio: 绍兴市柯桥区禾杨智绘软件开发工作室) — is an open-source, **universal multi-agent Dual-Engine AI Video Studio** compatible with **Claude Code, OpenAI Codex CLI, WorkBuddy, Cursor, Windsurf, Cline, OpenCode, Antigravity, DeepSeek Harness (DSH), and Standalone Local Browser**. It exposes **51 MCP tools (49 of them inside DSH, including `story_director_pipeline` & `story_prompt_templates`)** plus a visual Web Studio supporting **Clean-Room V1.0.0 Industrial 8-Step Story Director Studio**, **Hardened Preview Sandbox (`ADU-P0-01`/`ADU-P0-02`)**, **Loopback `:4399 /api/opc/*` Bridge with Dual-Key Paid-Fallback Guard**, **Remotion 4.x TSX + Three.js 3D** & **HTML5 motion engine/Canvas**, **Reference Video Deep Reverse-Engineering & Same-Style Remake (`MOTION.md` + Brand Kit)**, high-energy beat-synced silhouette/combat historical animation (`NarrativeDioramaStage`, `HeroWarriorFigure`, `SlashBurstOverlay`, 34–54 shots), **optional one-click local TTS installer** (`Edge-TTS 0GB`, `IndexTTS-2.5`, `IndexTTS-2`, `GPT-SoVITS`, plus zero-install `Windows Native SAPI` with automatic `voices/` seeding), real-time **Hardware Preflight & Low-Spec Protection Mode** (`8GB RAM + iGPU` supported), commercial-safe OFL typography, and model-agnostic 4-protocol LLM authoring.
+**禾杨视频工坊 · DSH Video Workbench (`dsh-video-workbench` v2.0.0)** — 禾杨智绘出品 (studio: 绍兴市柯桥区禾杨智绘软件开发工作室) — is an open-source, **universal multi-agent Dual-Engine AI Video Studio** compatible with **Claude Code, OpenAI Codex CLI, WorkBuddy, Cursor, Windsurf, Cline, OpenCode, Antigravity, DeepSeek Harness (DSH), and Standalone Local Browser**. It exposes **51 MCP tools (49 of them inside DSH, including `story_director_pipeline` & `story_prompt_templates`)** plus a visual Web Studio supporting **V2.0.0 Industrial 10-Step Story Director Studio** (with Step 0A/0B script writing & 6-dimension polish, 4 tracks incl. Urban Suspense), **3 Audio-Visual Modes** (Seedance 2.0/2.5 15s Native Audio-Video with real `ffprobe` audio extraction & BGM ducking, `beat-analyzer.js` High-Energy Beat-Cut Narration, and Local Lip-Sync with guardrails), **Emotion Voiceprint-Locked IndexTTS-2.5** (anti-crosstalk `emoRefAudio` guard + `0.94x–1.08x` safe speed clamp), **Cinema Chapter Title & Vertical Epigram ASS Engine**, **Free Local Magpie Multi-Image Face-Lock**, **Hardened Preview Sandbox (`ADU-P0-01`/`ADU-P0-02`)**, **Loopback `:4399 /api/opc/*` Bridge with Dual-Key Paid-Fallback Guard**, **Remotion 4.x TSX + Three.js 3D** & **HTML5 motion engine/Canvas**, **Reference Video Deep Reverse-Engineering & Same-Style Remake (`MOTION.md` + Brand Kit)**, **optional one-click local TTS installer**, real-time **Hardware Preflight & Low-Spec Protection Mode**, commercial-safe OFL typography, and model-agnostic 4-protocol LLM authoring.
+
+### What's New in v2.0.0 — Industrial 10-Step Pipeline, Voiceprint-Locked IndexTTS-2.5, Seedance 2.0 Native Audio-Video & Cinema Title Engine
+
+- **V2.0.0 10-Step Industrial Prompt System (`Step 0A/0B` + 4th Track `urban_suspense`)**: adds AI original script writing (`step0a_script_writing`), 6-dimension surgical script polishing (`step0b_script_polish`), model priority routing (`model-routing.js`), and expanded 8+ local QC rules (I2V static appearance blocking, 180° axis-crossing guard, opening/ending hook checks).
+- **Emotion Voiceprint-Locked `IndexTTS-2.5`**: prevents cross-speaker/cross-language `emoRefAudio` crosstalk distortion, clamps `targetDurationSec` speed adjustments safely within `0.94x–1.08x`, and blocks silent fallback to `Edge-TTS` when local `IndexTTS-2.5` is installed.
+- **`Seedance 2.0/2.5` 15s Native Audio-Video & Real `ffprobe` Extraction**: full protocol assembly for Seedance 2.0/2.5 (4–15s + `generate_audio` + first/last frames + multi-reference + V2V), Kling 2.6 (`sound=on`), and Sora 2 (`with_audio`), paired with real `ffprobe` audio stream extraction and sidechain BGM ducking mix.
+- **Cinema Chapter Title & Vertical Epigram Engine**: automatic ASS generation & local FFmpeg burn-in for 16:9 / 9:16 safe-zone chapter titles and vertical epigrams.
+- **`beat-analyzer.js` Beat-Cut, Free Local Magpie Multi-Image Face-Lock & 3-Skin Director Studio UI**: full 3-mode audio-visual switcher (`native_audio_video` / `narration_beatcut` / `dialogue_lipsync`) and unified fixes across `prism-lab`, `nova-deck`, and `ink-loom`. See [`CHANGELOG.md`](./CHANGELOG.md).
 
 **Vibecoding toolkit (8 tools, v0.5.3).** The AI director and coder **match tools to each video and shot** (none is mandatory; when no tool fits, the AI writes custom Canvas2D / SVG / CSS / WebGL code). Scene code can use **Three.js**, **Anime.js** (paused v4 timeline seeked per Remotion frame), **Tween.js** (three-bundled), **Ammo.js** (Bullet rigid bodies pre-simulated at a fixed step), **TSL Textures** (procedural node materials via `three/webgpu`), **Remotion** and **FFmpeg**. **SuperCollider** is optional: when `sclang` is installed, the AI writes an NRT score for the music bed after a safety gate rejects any file/system/server calls; otherwise the built-in JS DSP synthesizer is used. Readiness is shown in the Web Studio hardware panel and in `check_hardware_profile`.
 

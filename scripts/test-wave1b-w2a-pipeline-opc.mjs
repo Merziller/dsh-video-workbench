@@ -126,7 +126,7 @@ test('1. Step 0 ~ Step 8 婚礼三阶段确认锁硬停与解锁闭环 + 九宫�
     assert.equal(s0.waitingCustomerLock, false)
 
     // Step 1: gen_script
-    const s1 = await runStoryPipelineAction({ action: 'gen_script', projectId, projectDir: projDir })
+    const s1 = await runStoryPipelineAction({ action: 'gen_script', projectId, projectDir: projDir, offlineDeterministic: true })
     assert.equal(s1.ok, true)
     assert.equal(s1.stage, 'gen_script')
     assert.equal(s1.scriptPlan.scenes.length, 3)
@@ -136,7 +136,7 @@ test('1. Step 0 ~ Step 8 婚礼三阶段确认锁硬停与解锁闭环 + 九宫�
     assert.ok(s1.scriptPlan.selfReview.hookScore >= 8)
 
     // Step 2: gen_music
-    const s2 = await runStoryPipelineAction({ action: 'gen_music', projectId, projectDir: projDir })
+    const s2 = await runStoryPipelineAction({ action: 'gen_music', projectId, projectDir: projDir, offlineDeterministic: true })
     assert.equal(s2.ok, true)
     assert.equal(s2.stage, 'gen_music')
     assert.match(s2.musicPlan.lyricsWithSections, /子墨/)
@@ -145,7 +145,7 @@ test('1. Step 0 ~ Step 8 婚礼三阶段确认锁硬停与解锁闭环 + 九宫�
     assert.ok(s2.musicPlan.beats.length >= 10)
 
     // Step 3: extract_assets
-    const s3 = await runStoryPipelineAction({ action: 'extract_assets', projectId, projectDir: projDir })
+    const s3 = await runStoryPipelineAction({ action: 'extract_assets', projectId, projectDir: projDir, offlineDeterministic: true })
     assert.equal(s3.ok, true)
     assert.equal(s3.stage, 'extract_assets')
     const bank = readStoryAssetBank(projDir)
@@ -162,7 +162,7 @@ test('1. Step 0 ~ Step 8 婚礼三阶段确认锁硬停与解锁闭环 + 九宫�
     assert.equal(new Set(groomVariants.map((a) => a.identityGroupId)).size, 1)
 
     // Step 4: gen_asset_images → 婚礼模式强制硬停在 asset_look_lock + 输出合法 PNG 九宫格
-    const s4 = await runStoryPipelineAction({ action: 'gen_asset_images', projectId, projectDir: projDir })
+    const s4 = await runStoryPipelineAction({ action: 'gen_asset_images', projectId, projectDir: projDir, offlineDeterministic: true })
     assert.equal(s4.ok, true)
     assert.equal(s4.stage, 'gen_asset_images')
     assert.equal(s4.waitingCustomerLock, true, '婚礼模式 Step 4 必须硬停等待客户确认锁 ①')
@@ -206,7 +206,7 @@ test('1. Step 0 ~ Step 8 婚礼三阶段确认锁硬停与解锁闭环 + 九宫�
     assert.equal(unlock1.locks.assetLookLocked, true)
 
     // Step 5: gen_staging_storyboard（180° 轴线防穿帮 + 节拍对齐）
-    const s5 = await runStoryPipelineAction({ action: 'gen_staging_storyboard', projectId, projectDir: projDir })
+    const s5 = await runStoryPipelineAction({ action: 'gen_staging_storyboard', projectId, projectDir: projDir, offlineDeterministic: true })
     assert.equal(s5.ok, true)
     assert.equal(s5.stage, 'gen_staging_storyboard')
     assert.equal(s5.axisValidation.ok, true)
@@ -219,7 +219,7 @@ test('1. Step 0 ~ Step 8 婚礼三阶段确认锁硬停与解锁闭环 + 九宫�
     }
 
     // Step 6: gen_keyframes → 婚礼模式强制硬停在 keyframe_lock + 输出关键帧九宫格 PNG
-    const s6 = await runStoryPipelineAction({ action: 'gen_keyframes', projectId, projectDir: projDir })
+    const s6 = await runStoryPipelineAction({ action: 'gen_keyframes', projectId, projectDir: projDir, offlineDeterministic: true })
     assert.equal(s6.ok, true)
     assert.equal(s6.stage, 'gen_keyframes')
     assert.equal(s6.waitingCustomerLock, true, '婚礼模式 Step 6 必须硬停等待客户确认锁 ②')
@@ -256,6 +256,7 @@ test('1. Step 0 ~ Step 8 婚礼三阶段确认锁硬停与解锁闭环 + 九宫�
       projectId,
       projectDir: projDir,
       magpieAvailable: true,
+      offlineDeterministic: true,
     })
     assert.equal(s7.ok, true)
     assert.equal(s7.qcReport.ok, true)
@@ -270,6 +271,7 @@ test('1. Step 0 ~ Step 8 婚礼三阶段确认锁硬停与解锁闭环 + 九宫�
       projectId,
       projectDir: projDir,
       magpieAvailable: true,
+      offlineDeterministic: true,
     })
     assert.equal(s8.ok, true)
     assert.equal(s8.stage, 'gen_videos_to_timeline')
@@ -321,11 +323,12 @@ test('2. 6 项稿件级本地机检 + 时间线预检硬阻断生视频（0 扣�
       preset: STORY_PRESETS.WEDDING_FILM,
       payload: { targetVideoEngine: 'hailuo', singleShotMaxSec: 5 },
     })
-    await runStoryPipelineAction({ action: 'extract_assets', projectId, projectDir: projDir })
+    await runStoryPipelineAction({ action: 'extract_assets', projectId, projectDir: projDir, offlineDeterministic: true })
     await runStoryPipelineAction({
       action: 'gen_staging_storyboard',
       projectId,
       projectDir: projDir,
+      offlineDeterministic: true,
       payload: {
         allowDraftBeforeLock: true,
         shots: [
@@ -359,6 +362,7 @@ test('2. 6 项稿件级本地机检 + 时间线预检硬阻断生视频（0 扣�
       projectDir: projDir,
       magpieAvailable: false,
       allowPaidFallback: false,
+      offlineDeterministic: true,
     })
     assert.equal(qcRes.ok, false)
     assert.equal(qcRes.blocked, true)
@@ -406,19 +410,19 @@ test('3. 漫剧 auto_batch 全自动批跑模式（无人工锁硬停 + 显式 a
     })
     assert.equal(s0.projectLock.approvalMode, 'auto_batch')
 
-    await runStoryPipelineAction({ action: 'gen_script', projectId, projectDir: projDir })
-    await runStoryPipelineAction({ action: 'gen_music', projectId, projectDir: projDir })
-    await runStoryPipelineAction({ action: 'extract_assets', projectId, projectDir: projDir })
+    await runStoryPipelineAction({ action: 'gen_script', projectId, projectDir: projDir, offlineDeterministic: true })
+    await runStoryPipelineAction({ action: 'gen_music', projectId, projectDir: projDir, offlineDeterministic: true })
+    await runStoryPipelineAction({ action: 'extract_assets', projectId, projectDir: projDir, offlineDeterministic: true })
 
-    const s4 = await runStoryPipelineAction({ action: 'gen_asset_images', projectId, projectDir: projDir })
+    const s4 = await runStoryPipelineAction({ action: 'gen_asset_images', projectId, projectDir: projDir, offlineDeterministic: true })
     assert.equal(s4.ok, true)
     assert.equal(s4.waitingCustomerLock, false, '漫剧 auto_batch 模式 Step 4 不得硬停')
     assert.equal(s4.locks.assetLookLocked, true)
     assertPngMagic(s4.proofSheetPath, '漫剧资产拼图')
 
-    await runStoryPipelineAction({ action: 'gen_staging_storyboard', projectId, projectDir: projDir })
+    await runStoryPipelineAction({ action: 'gen_staging_storyboard', projectId, projectDir: projDir, offlineDeterministic: true })
 
-    const s6 = await runStoryPipelineAction({ action: 'gen_keyframes', projectId, projectDir: projDir })
+    const s6 = await runStoryPipelineAction({ action: 'gen_keyframes', projectId, projectDir: projDir, offlineDeterministic: true })
     assert.equal(s6.ok, true)
     assert.equal(s6.waitingCustomerLock, false, '漫剧 auto_batch 模式 Step 6 不得硬停')
     assert.equal(s6.locks.keyframeLocked, true)
@@ -431,6 +435,7 @@ test('3. 漫剧 auto_batch 全自动批跑模式（无人工锁硬停 + 显式 a
       projectDir: projDir,
       magpieAvailable: false,
       allow_paid_fallback: true,
+      offlineDeterministic: true,
     })
     assert.equal(s7.ok, true)
 
@@ -440,6 +445,7 @@ test('3. 漫剧 auto_batch 全自动批跑模式（无人工锁硬停 + 显式 a
       projectDir: projDir,
       magpieAvailable: false,
       allow_paid_fallback: true,
+      offlineDeterministic: true,
     })
     assert.equal(s8.ok, true)
     assert.ok(s8.clips.length >= 4)
@@ -693,17 +699,19 @@ test('6. 真实 HTTP 端到端 `/api/opc/story-pipeline` & `GET/POST /api/opc/or
     const projectId = 'http-wedding-order-99'
     const projectDir = path.join(wsDir, projectId)
 
-    // 跑通全部 9 个动作 + confirm_lock（验证 HTTP 契约字段）
-    assert.equal(STORY_PIPELINE_ACTIONS.length, 10)
+    // 跑通全部 V2.0 动作（含 write_script / polish_script + Step 0~8 + confirm_lock，验证 HTTP 契约字段）
+    assert.equal(STORY_PIPELINE_ACTIONS.length, 12)
+    assert.ok(STORY_PIPELINE_ACTIONS.includes('write_script'))
+    assert.ok(STORY_PIPELINE_ACTIONS.includes('polish_script'))
     const r0 = await callPipeline({ action: 'init_lock', projectId, projectDir, preset: 'wedding_film', payload: { singleShotMaxSec: 5 } })
     assert.equal(r0.status, 200)
     assertUnifiedEnvelope(r0.body, true)
 
-    assert.equal((await callPipeline({ action: 'gen_script', projectId, projectDir })).status, 200)
-    assert.equal((await callPipeline({ action: 'gen_music', projectId, projectDir })).status, 200)
-    assert.equal((await callPipeline({ action: 'extract_assets', projectId, projectDir })).status, 200)
+    assert.equal((await callPipeline({ action: 'gen_script', projectId, projectDir, offlineDeterministic: true })).status, 200)
+    assert.equal((await callPipeline({ action: 'gen_music', projectId, projectDir, offlineDeterministic: true })).status, 200)
+    assert.equal((await callPipeline({ action: 'extract_assets', projectId, projectDir, offlineDeterministic: true })).status, 200)
 
-    const r4 = await callPipeline({ action: 'gen_asset_images', projectId, projectDir })
+    const r4 = await callPipeline({ action: 'gen_asset_images', projectId, projectDir, offlineDeterministic: true })
     assert.equal(r4.status, 200)
     assert.equal(r4.body.data.waitingCustomerLock, true)
     assert.equal(r4.body.data.lockStage, 'asset_look_lock')
@@ -713,9 +721,9 @@ test('6. 真实 HTTP 端到端 `/api/opc/story-pipeline` & `GET/POST /api/opc/or
     assert.equal(c1.status, 200)
     assert.equal(c1.body.data.waitingCustomerLock, false)
 
-    assert.equal((await callPipeline({ action: 'gen_staging_storyboard', projectId, projectDir })).status, 200)
+    assert.equal((await callPipeline({ action: 'gen_staging_storyboard', projectId, projectDir, offlineDeterministic: true })).status, 200)
 
-    const r6 = await callPipeline({ action: 'gen_keyframes', projectId, projectDir })
+    const r6 = await callPipeline({ action: 'gen_keyframes', projectId, projectDir, offlineDeterministic: true })
     assert.equal(r6.status, 200)
     assert.equal(r6.body.data.waitingCustomerLock, true)
     assert.equal(r6.body.data.lockStage, 'keyframe_lock')
@@ -726,7 +734,7 @@ test('6. 真实 HTTP 端到端 `/api/opc/story-pipeline` & `GET/POST /api/opc/or
     assert.equal(c2.body.data.waitingCustomerLock, false)
 
     // Magpie 离线且未传 allowPaidFallback → Step 8 必须返回 HTTP 403 PAID_FALLBACK_BLOCKED
-    const r8Blocked = await callPipeline({ action: 'gen_videos_to_timeline', projectId, projectDir })
+    const r8Blocked = await callPipeline({ action: 'gen_videos_to_timeline', projectId, projectDir, offlineDeterministic: true })
     assert.equal(r8Blocked.status, 403)
     assertUnifiedEnvelope(r8Blocked.body, false)
     assert.equal(r8Blocked.body.code, OPC_ERR_CODES.PAID_FALLBACK_BLOCKED)
@@ -737,6 +745,7 @@ test('6. 真实 HTTP 端到端 `/api/opc/story-pipeline` & `GET/POST /api/opc/or
       projectId,
       projectDir,
       allow_paid_fallback: true,
+      offlineDeterministic: true,
     })
     assert.equal(r8Paid.status, 200)
     assertUnifiedEnvelope(r8Paid.body, true)
@@ -808,6 +817,7 @@ test('6. 真实 HTTP 端到端 `/api/opc/story-pipeline` & `GET/POST /api/opc/or
       script: '一段关于春天的故事',
       stage_lock: 'stage1_script',
       projectDir: path.join(wsDir, 't36-demo'),
+      offlineDeterministic: true,
     })
     assert.equal(t36Res.status, 200)
     assertUnifiedEnvelope(t36Res.body, true)
@@ -964,11 +974,13 @@ test('7. [P1 回归] quick-cover 云端 fileOutput 契约 + Step 2 gen_music 双
       magpieBaseUrl: customMagpieUrl,
       probeMagpieFn: probeSpy,
       generateCloudMediaFn: genSpy,
+      offlineDeterministic: true,
     })
     await runStoryPipelineAction({
       action: 'extract_assets',
       projectId: 'baseurl-test',
       projectDir: projBaseUrl,
+      offlineDeterministic: true,
     })
     await runStoryPipelineAction({
       action: 'gen_asset_images',
@@ -977,11 +989,13 @@ test('7. [P1 回归] quick-cover 云端 fileOutput 契约 + Step 2 gen_music 双
       magpieBaseUrl: customMagpieUrl,
       probeMagpieFn: probeSpy,
       generateCloudMediaFn: genSpy,
+      offlineDeterministic: true,
     })
     await runStoryPipelineAction({
       action: 'gen_staging_storyboard',
       projectId: 'baseurl-test',
       projectDir: projBaseUrl,
+      offlineDeterministic: true,
     })
     await runStoryPipelineAction({
       action: 'gen_keyframes',
@@ -990,6 +1004,7 @@ test('7. [P1 回归] quick-cover 云端 fileOutput 契约 + Step 2 gen_music 双
       magpieBaseUrl: customMagpieUrl,
       probeMagpieFn: probeSpy,
       generateCloudMediaFn: genSpy,
+      offlineDeterministic: true,
     })
 
     assert.ok(seenProbeBaseUrls.length >= 3, 'Step 2 / 4 / 6 均应触发 Magpie 探针')

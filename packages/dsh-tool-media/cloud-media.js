@@ -166,26 +166,26 @@ export const CLOUD_MEDIA_PRESETS = {
     ...buildDualTrackCategoryPresets('video'),
     {
       id: 'volcengine-seedance',
-      name: '火山方舟 · Seedance 2.5 / 即梦视频',
+      name: '火山方舟 · Seedance 2.0 / 2.5 / 即梦视频（支持音画同出 4~15s）',
       protocol: 'volcengine-seedance',
       baseUrl: 'https://ark.cn-beijing.volces.com/api/v3',
       endpoint: '/contents/generations/tasks',
       defaultModel: 'doubao-seedance-2-5-260628',
       authType: 'bearer',
       thirdPartyByok: true,
-      docsHint: '标准火山方舟异步任务 /contents/generations/tasks + 轮询提取 content.video_url，支持首尾帧与 V2V 参考视频',
-      referenceImages: '首尾帧 + 参考图 + 参考视频 V2V（i2v/ref 模型或 extraParams.supportsReferenceImages=true）',
+      docsHint: '标准火山方舟异步任务 /contents/generations/tasks + 轮询提取 content.video_url；支持 Seedance 2.0/2.5 原生音画同出（generate_audio: true）、4~15s 单段多镜头、多参考图、首尾帧与 V2V 参考视频',
+      referenceImages: '首尾帧 + 多参考图（最多 4 张）+ 参考视频 V2V + 原生音画同出',
     },
     {
       id: 'kling-video',
-      name: '可灵 Kling AI（文生/图生/V2V 视频）',
+      name: '可灵 Kling AI（2.6 Audio 音画同出 / 文生 / 图生 / V2V）',
       protocol: 'kling-video',
       baseUrl: 'https://api.klingai.com',
       endpoint: '/v1/videos/text2video',
       defaultModel: 'kling-v2-6',
       authType: 'kling-jwt-or-bearer',
       thirdPartyByok: true,
-      docsHint: '支持 Bearer Token 或 "AccessKey:SecretKey" 自动 HS256 JWT 签发；支持首尾帧（image + image_tail）与参考视频 V2V',
+      docsHint: '支持 Bearer Token 或 "AccessKey:SecretKey" 自动 HS256 JWT 签发；支持可灵 2.6 原生音频开关（sound: "on"）、首尾帧（image + image_tail）与参考视频 V2V',
     },
     {
       id: 'runway-video',
@@ -212,14 +212,14 @@ export const CLOUD_MEDIA_PRESETS = {
     },
     {
       id: 'openai-video',
-      name: 'OpenAI Sora / 兼容视频接口',
+      name: 'OpenAI Sora 2 / Veo 3 兼容视频接口（支持音画同出）',
       protocol: 'openai-video',
       baseUrl: 'https://api.openai.com/v1',
       endpoint: '/videos/generations',
       defaultModel: 'sora-2',
       authType: 'bearer',
       thirdPartyByok: true,
-      docsHint: '兼容中转站 /v1/videos/generations 同步或异步任务接口（默认 Sora 不支持 V2V；Runway 模型自动识别支持 V2V）',
+      docsHint: '兼容中转站 /v1/videos/generations 同步或异步任务接口，支持 Sora 2 / Veo 3 透传 with_audio / generate_audio 原生音频与最高 15s 单段（Runway 模型自动识别支持 V2V）',
     },
     {
       id: 'custom-video',
@@ -314,48 +314,52 @@ export const VIDEO_PROVIDER_CAPABILITIES = Object.freeze({
     providerId: 'heyang-compute-video',
     protocol: 'openai-video',
     label: '禾杨算力 · 视频聚合网关',
-    maxDurationSec: 10,
+    maxDurationSec: 15,
     supportsFirstFrame: true,
     supportsLastFrame: true,
     supportsFirstLastFrame: true,
     supportsReferenceImages: true,
     supportsReferenceVideo: true,
+    supportsNativeAudio: true,
     maxRefImages: 4,
   }),
   'local-magpie-video': Object.freeze({
     providerId: 'local-magpie-video',
     protocol: 'openai-video',
     label: '本机 Magpie · 免费号池视频网关',
-    maxDurationSec: 10,
+    maxDurationSec: 15,
     supportsFirstFrame: true,
     supportsLastFrame: true,
     supportsFirstLastFrame: true,
     supportsReferenceImages: true,
     supportsReferenceVideo: true,
+    supportsNativeAudio: true,
     maxRefImages: 4,
   }),
   'volcengine-seedance': Object.freeze({
     providerId: 'volcengine-seedance',
     protocol: 'volcengine-seedance',
-    label: '火山方舟 · Seedance / 即梦视频',
-    maxDurationSec: 10,
+    label: '火山方舟 · Seedance 2.0 / 2.5 / 即梦视频',
+    maxDurationSec: 15,
     supportsFirstFrame: true,
     supportsLastFrame: true,
     supportsFirstLastFrame: true,
     supportsReferenceImages: true,
     supportsReferenceVideo: true,
+    supportsNativeAudio: true,
     maxRefImages: 4,
   }),
   'kling-video': Object.freeze({
     providerId: 'kling-video',
     protocol: 'kling-video',
-    label: '可灵 Kling AI 视频',
+    label: '可灵 Kling AI 2.6 Audio 视频',
     maxDurationSec: 10,
     supportsFirstFrame: true,
     supportsLastFrame: true,
     supportsFirstLastFrame: true,
     supportsReferenceImages: true,
     supportsReferenceVideo: true,
+    supportsNativeAudio: true,
     maxRefImages: 4,
   }),
   'runway-video': Object.freeze({
@@ -368,6 +372,7 @@ export const VIDEO_PROVIDER_CAPABILITIES = Object.freeze({
     supportsFirstLastFrame: true,
     supportsReferenceImages: true,
     supportsReferenceVideo: true,
+    supportsNativeAudio: false,
     maxRefImages: 2,
   }),
   'minimax-hailuo': Object.freeze({
@@ -380,30 +385,33 @@ export const VIDEO_PROVIDER_CAPABILITIES = Object.freeze({
     supportsFirstLastFrame: true,
     supportsReferenceImages: true,
     supportsReferenceVideo: false,
+    supportsNativeAudio: false,
     maxRefImages: 1,
   }),
   'openai-video': Object.freeze({
     providerId: 'openai-video',
     protocol: 'openai-video',
-    label: 'OpenAI Sora 兼容视频接口',
-    maxDurationSec: 10,
+    label: 'OpenAI Sora 2 / Veo 3 兼容视频接口',
+    maxDurationSec: 15,
     supportsFirstFrame: true,
     supportsLastFrame: false,
     supportsFirstLastFrame: false,
     supportsReferenceImages: false,
     supportsReferenceVideo: false,
+    supportsNativeAudio: true,
     maxRefImages: 0,
   }),
   'custom-video': Object.freeze({
     providerId: 'custom-video',
     protocol: 'custom',
     label: '自定义 HTTP JSON 视频接口',
-    maxDurationSec: 10,
+    maxDurationSec: 15,
     supportsFirstFrame: true,
     supportsLastFrame: true,
     supportsFirstLastFrame: true,
     supportsReferenceImages: true,
     supportsReferenceVideo: true,
+    supportsNativeAudio: true,
     maxRefImages: 6,
   }),
 })
@@ -416,6 +424,7 @@ const VIDEO_CAP_ALIASES = Object.freeze({
   hailuo: 'minimax-hailuo',
   minimax: 'minimax-hailuo',
   sora: 'openai-video',
+  veo: 'openai-video',
   openai: 'openai-video',
   custom: 'custom-video',
   custom_http: 'custom-video',
@@ -464,6 +473,7 @@ export function getVideoProviderCapability(catCfgOrId = {}, protocol = '', model
         supportsFirstLastFrame: false,
         supportsReferenceImages: false,
         supportsReferenceVideo: false,
+        supportsNativeAudio: false,
         maxRefImages: 0,
       }
 
@@ -473,6 +483,12 @@ export function getVideoProviderCapability(catCfgOrId = {}, protocol = '', model
   if (typeof extra.supportsFirstLastFrame === 'boolean') {
     resolved.supportsFirstLastFrame = extra.supportsFirstLastFrame
     resolved.supportsLastFrame = extra.supportsFirstLastFrame
+  }
+  if (typeof extra.supportsNativeAudio === 'boolean') {
+    resolved.supportsNativeAudio = extra.supportsNativeAudio
+  }
+  if (Number.isFinite(Number(extra.maxDurationSec)) && Number(extra.maxDurationSec) > 0) {
+    resolved.maxDurationSec = Math.round(Number(extra.maxDurationSec))
   }
   return resolved
 }
@@ -699,6 +715,182 @@ function loadMediaInputPayload(rawPathOrUrl, { projectDir = '', kind = 'image', 
 }
 
 /**
+ * Probe a video file with FFprobe to verify whether a real audio stream exists, and optionally
+ * extract the native audio track (WAV / M4A / MP3) via FFmpeg. Strictly isolates TMP/TEMP/TMPDIR
+ * inside child processes via `withWorkbenchTmpEnv` so the host process environment is NEVER mutated.
+ */
+export async function probeAndExtractVideoAudio(videoPath, options = {}) {
+  const {
+    projectDir = '',
+    outDir = '',
+    extract = true,
+    format = 'wav', // 'wav' | 'm4a' | 'mp3'
+    filePrefix = 'native-audio',
+    maxDurationSec = 180,
+    signal = null,
+    env = process.env,
+    runCommandFn = runCommandRedirected,
+  } = options
+
+  const absVideo = resolveLocalPathMaybe(videoPath, projectDir)
+  if (!absVideo || !existsSync(absVideo)) {
+    const err = new Error(`视频文件不存在，无法探测或提取音轨: ${videoPath}`)
+    err.code = 'VIDEO_FILE_NOT_FOUND'
+    throw err
+  }
+
+  const { ffmpeg, ffprobe } = resolveBinaries()
+  const childEnv = withWorkbenchTmpEnv(env)
+
+  let hasAudioTrack = false
+  let durationSec = 0
+  let width = 0
+  let height = 0
+  let fps = 0
+  let audioCodec = ''
+  let audioChannels = 0
+  let sampleRate = 0
+  let probeError = ''
+
+  const parseAudioStream = (aStream) => {
+    if (!aStream) return
+    hasAudioTrack = true
+    audioCodec = String(aStream.codec_name || audioCodec || '')
+    const ch = Number(aStream.channels || 0)
+    if (Number.isFinite(ch) && ch > 0) audioChannels = ch
+    const sr = Number(aStream.sample_rate || 0)
+    if (Number.isFinite(sr) && sr > 0) sampleRate = sr
+  }
+
+  // 1. Primary stream & container probe
+  try {
+    const probeRes = await runCommandFn(
+      ffprobe,
+      [
+        '-v',
+        'error',
+        '-show_entries',
+        'stream=codec_type,codec_name,channels,sample_rate,width,height,r_frame_rate:format=duration',
+        '-of',
+        'json',
+        absVideo,
+      ],
+      { env: childEnv, timeoutMs: 30_000, signal },
+    )
+    if (probeRes && probeRes.code === 0 && String(probeRes.stdout || '').trim()) {
+      const parsed = JSON.parse(probeRes.stdout)
+      const streams = Array.isArray(parsed?.streams) ? parsed.streams : []
+      const aStream = streams.find((s) => s.codec_type === 'audio')
+      const vStream = streams.find((s) => s.codec_type === 'video')
+      parseAudioStream(aStream)
+      if (vStream) {
+        width = Number(vStream.width || 0)
+        height = Number(vStream.height || 0)
+        const rateParts = String(vStream.r_frame_rate || '').split('/').map(Number)
+        if (rateParts.length === 2 && rateParts[1] > 0) fps = Number((rateParts[0] / rateParts[1]).toFixed(2))
+      }
+      const rawDur = Number(parsed?.format?.duration || 0)
+      if (Number.isFinite(rawDur) && rawDur > 0) durationSec = Number(rawDur.toFixed(2))
+    } else if (probeRes && probeRes.code !== 0) {
+      probeError = String(probeRes.stderr || `ffprobe exited with code ${probeRes.code}`).slice(0, 240)
+    }
+  } catch (err) {
+    probeError = String(err?.message || err || '').slice(0, 240)
+  }
+
+  // 2. Dedicated audio-stream fallback probe (`-select_streams a:0`) so non-standard container headers never drop native audio
+  if (!hasAudioTrack) {
+    try {
+      const aProbe = await runCommandFn(
+        ffprobe,
+        ['-v', 'error', '-select_streams', 'a:0', '-show_entries', 'stream=codec_type,codec_name,channels,sample_rate', '-of', 'json', absVideo],
+        { env: childEnv, timeoutMs: 20_000, signal },
+      )
+      if (aProbe && aProbe.code === 0 && String(aProbe.stdout || '').trim()) {
+        const parsedA = JSON.parse(aProbe.stdout)
+        const streamsA = Array.isArray(parsedA?.streams) ? parsedA.streams : []
+        const aStream = streamsA.find((s) => s.codec_type === 'audio') || streamsA[0]
+        if (aStream && (aStream.codec_type === 'audio' || aStream.codec_name)) {
+          parseAudioStream(aStream)
+        }
+      }
+    } catch {}
+  }
+
+  let extractedAudioPath = ''
+  let extractError = ''
+  if (hasAudioTrack && extract !== false) {
+    const targetOutDir = outDir ? resolve(outDir) : join(getWorkbenchTmpDir(), 'cloud-audio-ref')
+    mkdirSync(targetOutDir, { recursive: true })
+    const st = statSync(absVideo)
+    const fileHash = createHash('sha1').update(`${absVideo}:${st.size}:${Math.round(st.mtimeMs)}`).digest('hex').slice(0, 12)
+    const safePrefix = String(filePrefix || 'native-audio').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32) || 'native-audio'
+    const clipCap = Math.max(1, Math.min(600, Number(maxDurationSec) || 180))
+    const prefFmt = String(format || 'wav').toLowerCase()
+
+    const plans =
+      prefFmt === 'mp3'
+        ? [
+            {
+              path: join(targetOutDir, `${safePrefix}-${fileHash}.mp3`),
+              args: ['-y', '-hide_banner', '-loglevel', 'error', '-i', absVideo, '-map', '0:a:0', '-vn', '-t', String(clipCap), '-acodec', 'libmp3lame', '-b:a', '192k', '-ar', '44100', '-ac', '2'],
+            },
+            {
+              path: join(targetOutDir, `${safePrefix}-${fileHash}.wav`),
+              args: ['-y', '-hide_banner', '-loglevel', 'error', '-i', absVideo, '-map', '0:a:0', '-vn', '-t', String(clipCap), '-acodec', 'pcm_s16le', '-ar', '44100', '-ac', '2'],
+            },
+          ]
+        : prefFmt === 'm4a'
+          ? [
+              {
+                path: join(targetOutDir, `${safePrefix}-${fileHash}.m4a`),
+                args: ['-y', '-hide_banner', '-loglevel', 'error', '-i', absVideo, '-map', '0:a:0', '-vn', '-t', String(clipCap), '-acodec', 'aac', '-b:a', '192k', '-ar', '48000', '-ac', '2'],
+              },
+              {
+                path: join(targetOutDir, `${safePrefix}-${fileHash}.wav`),
+                args: ['-y', '-hide_banner', '-loglevel', 'error', '-i', absVideo, '-map', '0:a:0', '-vn', '-t', String(clipCap), '-acodec', 'pcm_s16le', '-ar', '48000', '-ac', '2'],
+              },
+            ]
+          : [
+              {
+                path: join(targetOutDir, `${safePrefix}-${fileHash}.wav`),
+                args: ['-y', '-hide_banner', '-loglevel', 'error', '-i', absVideo, '-map', '0:a:0', '-vn', '-t', String(clipCap), '-acodec', 'pcm_s16le', '-ar', '48000', '-ac', '2'],
+              },
+              {
+                path: join(targetOutDir, `${safePrefix}-${fileHash}.m4a`),
+                args: ['-y', '-hide_banner', '-loglevel', 'error', '-i', absVideo, '-map', '0:a:0', '-vn', '-t', String(clipCap), '-acodec', 'aac', '-b:a', '192k', '-ar', '48000', '-ac', '2'],
+              },
+            ]
+
+    for (const plan of plans) {
+      const r = await runCommandFn(ffmpeg, [...plan.args, plan.path], { env: childEnv, timeoutMs: 60_000, signal })
+      if (r && r.code === 0 && existsSync(plan.path) && statSync(plan.path).size > 0) {
+        extractedAudioPath = plan.path
+        extractError = ''
+        break
+      }
+      extractError = String(r?.stderr || `FFmpeg 提取原生音轨失败 (${basename(plan.path)})`).slice(0, 240)
+    }
+  }
+
+  return {
+    ok: true,
+    hasAudioTrack,
+    extractedAudioPath,
+    audioCodec,
+    audioChannels,
+    sampleRate,
+    durationSec,
+    width,
+    height,
+    fps,
+    ...(probeError ? { probeError } : {}),
+    ...(extractError ? { extractError } : {}),
+    tmpDirUsed: childEnv.TMP,
+  }
+}
+
+/**
  * Extract an audio reference track (or visual rhythm/style metadata when silent) from a reference video
  * using bundled FFmpeg/FFprobe. Strictly isolates TMP/TEMP/TMPDIR inside the child process via
  * `withWorkbenchTmpEnv` so the host process environment is NEVER mutated.
@@ -720,44 +912,19 @@ export async function extractReferenceAudioFromVideo(videoPath, options = {}) {
     throw err
   }
 
-  const { ffmpeg, ffprobe } = resolveBinaries()
-  const childEnv = withWorkbenchTmpEnv(env)
-  const targetOutDir = outDir ? resolve(outDir) : join(getWorkbenchTmpDir(), 'cloud-audio-ref')
-  mkdirSync(targetOutDir, { recursive: true })
+  const probed = await probeAndExtractVideoAudio(absVideo, {
+    projectDir,
+    outDir,
+    extract: true,
+    format: 'mp3',
+    filePrefix: 'ref-audio',
+    maxDurationSec: Math.max(3, Math.min(180, Number(maxDurationSec) || 45)),
+    signal,
+    env,
+    runCommandFn,
+  })
 
-  // 1. Probe streams & container metadata via ffprobe (isolated childEnv)
-  let hasAudioTrack = false
-  let durationSec = 0
-  let width = 0
-  let height = 0
-  let fps = 0
-  let audioCodec = ''
-  try {
-    const probeRes = await runCommandFn(
-      ffprobe,
-      ['-v', 'error', '-show_entries', 'stream=codec_type,codec_name,width,height,r_frame_rate:format=duration', '-of', 'json', absVideo],
-      { env: childEnv, timeoutMs: 30_000, signal },
-    )
-    if (probeRes && probeRes.code === 0 && String(probeRes.stdout || '').trim()) {
-      const parsed = JSON.parse(probeRes.stdout)
-      const streams = Array.isArray(parsed?.streams) ? parsed.streams : []
-      const aStream = streams.find((s) => s.codec_type === 'audio')
-      const vStream = streams.find((s) => s.codec_type === 'video')
-      if (aStream) {
-        hasAudioTrack = true
-        audioCodec = String(aStream.codec_name || '')
-      }
-      if (vStream) {
-        width = Number(vStream.width || 0)
-        height = Number(vStream.height || 0)
-        const rateParts = String(vStream.r_frame_rate || '').split('/').map(Number)
-        if (rateParts.length === 2 && rateParts[1] > 0) fps = Number((rateParts[0] / rateParts[1]).toFixed(2))
-      }
-      const rawDur = Number(parsed?.format?.duration || 0)
-      if (Number.isFinite(rawDur) && rawDur > 0) durationSec = Number(rawDur.toFixed(2))
-    }
-  } catch {}
-
+  const { hasAudioTrack, durationSec, width, height, fps, audioCodec, extractedAudioPath, extractError, tmpDirUsed } = probed
   const orientationTag = width > 0 && height > 0 ? (height > width ? 'vertical-short-film' : 'widescreen-cinema') : 'cinematic'
   const tempoHint = durationSec > 0 && durationSec <= 15 ? 'fast-paced, punchy transitions' : durationSec >= 60 ? 'emotional slow build, sweeping strings' : 'cinematic mid-tempo, atmospheric'
   const moodHint = fps >= 48 ? 'crisp modern dynamic' : 'warm filmic emotional'
@@ -774,59 +941,27 @@ export async function extractReferenceAudioFromVideo(videoPath, options = {}) {
     suggestedTags: [orientationTag, moodHint, tempoHint].filter(Boolean).join(', '),
   }
 
-  // 2. If audio stream exists, extract reference audio track via FFmpeg (isolated childEnv)
-  const fileHash = createHash('sha1').update(`${absVideo}:${statSync(absVideo).size}:${Math.round(statSync(absVideo).mtimeMs)}`).digest('hex').slice(0, 12)
-  const clipCap = Math.max(3, Math.min(180, Number(maxDurationSec) || 45))
-  if (hasAudioTrack) {
-    const mp3Path = join(targetOutDir, `ref-audio-${fileHash}.mp3`)
-    const wavPath = join(targetOutDir, `ref-audio-${fileHash}.wav`)
-    const mp3Args = ['-y', '-hide_banner', '-loglevel', 'error', '-i', absVideo, '-vn', '-t', String(clipCap), '-acodec', 'libmp3lame', '-b:a', '192k', '-ar', '44100', '-ac', '2', mp3Path]
-    const r1 = await runCommandFn(ffmpeg, mp3Args, { env: childEnv, timeoutMs: 60_000, signal })
-    if (r1 && r1.code === 0 && existsSync(mp3Path) && statSync(mp3Path).size > 0) {
-      return {
-        ok: true,
-        mode: 'audio-extracted',
-        hasAudioTrack: true,
-        extractedAudioPath: mp3Path,
-        durationSec,
-        styleMeta,
-        tmpDirUsed: childEnv.TMP,
-      }
-    }
-    // Fallback to universal PCM WAV if libmp3lame is unavailable in bundled FFmpeg
-    const wavArgs = ['-y', '-hide_banner', '-loglevel', 'error', '-i', absVideo, '-vn', '-t', String(clipCap), '-acodec', 'pcm_s16le', '-ar', '44100', '-ac', '2', wavPath]
-    const r2 = await runCommandFn(ffmpeg, wavArgs, { env: childEnv, timeoutMs: 60_000, signal })
-    if (r2 && r2.code === 0 && existsSync(wavPath) && statSync(wavPath).size > 0) {
-      return {
-        ok: true,
-        mode: 'audio-extracted',
-        hasAudioTrack: true,
-        extractedAudioPath: wavPath,
-        durationSec,
-        styleMeta,
-        tmpDirUsed: childEnv.TMP,
-      }
-    }
+  if (hasAudioTrack && extractedAudioPath) {
     return {
       ok: true,
-      mode: 'style-metadata-only',
+      mode: 'audio-extracted',
       hasAudioTrack: true,
-      extractedAudioPath: '',
-      extractError: String(r2?.stderr || r1?.stderr || 'FFmpeg 音轨抽离失败，已回退为视频曲风元数据提取').slice(0, 240),
+      extractedAudioPath,
       durationSec,
       styleMeta,
-      tmpDirUsed: childEnv.TMP,
+      tmpDirUsed,
     }
   }
 
   return {
     ok: true,
     mode: 'style-metadata-only',
-    hasAudioTrack: false,
+    hasAudioTrack,
     extractedAudioPath: '',
+    ...(extractError ? { extractError } : {}),
     durationSec,
     styleMeta,
-    tmpDirUsed: childEnv.TMP,
+    tmpDirUsed,
   }
 }
 
@@ -1380,22 +1515,132 @@ const PROTOCOL_ADAPTERS = {
   'openai-image': {
     async submit(ctx) {
       const { catCfg, vars, aspectRatio, apiKey, fetchFn, signal, onProgress, refs } = ctx
-      const url = joinUrl(catCfg.baseUrl || 'https://api.openai.com/v1', catCfg.endpoint || '/images/generations')
-      const size = openAiImageSize(vars.model, catCfg.providerId, aspectRatio)
-      onProgress?.({ stage: 'cloud-submit', progress: 35, message: `正在调用云端生图模型 (${vars.model})...` })
-      const body = { model: vars.model, prompt: vars.prompt, n: 1, size }
-      // Seedream 4.0+ / Heyang / Magpie multi-image reference (character & story asset consistency)
-      if (refs?.mode === 'image-array' && refs.images.length > 0) body.image = refs.images.map((r) => r.dataUri)
-      const headers = { 'Content-Type': 'application/json', ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}) }
-      const res = await fetchJsonChecked(
-        fetchFn,
-        url,
-        { method: 'POST', headers, body: JSON.stringify(body), signal },
-        'Cloud Image API',
-      )
-      const item = res.json?.data?.[0] || {}
-      const resolvedUrl = item.url ? resolveRelativeMediaUrl(item.url, catCfg.baseUrl || 'https://api.openai.com/v1') : ''
-      return { result: { resultVal: resolvedUrl || item.b64_json || '', resultFormat: resolvedUrl ? 'url' : 'base64', raw: res.json } }
+      const base = catCfg.baseUrl || 'https://api.openai.com/v1'
+      const genUrl = joinUrl(base, catCfg.endpoint || '/images/generations')
+      const extra = catCfg.extraParams && typeof catCfg.extraParams === 'object' ? catCfg.extraParams : {}
+      const primaryModel = String(vars.model || catCfg.model || 'gptfree-pool/gpt-image-2.6').trim()
+      const fallbackModels = Array.isArray(extra.fallbackModels)
+        ? extra.fallbackModels.map((m) => String(m || '').trim()).filter((m) => m && m !== primaryModel)
+        : String(catCfg.providerId || '') === 'local-magpie-image' && primaryModel === 'gptfree-pool/gpt-image-2.6'
+          ? ['gptfree-pool/gpt-image-2.6-sunburst', 'gptfree-pool/gpt-image-2.6-flare']
+          : []
+      const candidateModels = [primaryModel, ...fallbackModels]
+
+      // 是否优先走 OpenAI / Magpie 原生多图参考 `/v1/images/edits` (multipart/form-data, `image[]`)
+      const hasRefImages = Boolean(refs?.images?.length > 0)
+      const isSeedreamLike = String(catCfg.providerId || '') === 'volcengine-seedream' || /seedream|seededit/i.test(primaryModel)
+      const isGptImageLike =
+        !isSeedreamLike &&
+        (extra.referenceEndpoint === '/images/edits' ||
+          String(catCfg.providerId || '') === 'local-magpie-image' ||
+          /(?:^|\/)gpt-image/i.test(primaryModel))
+      const wantEditsMultipart =
+        hasRefImages &&
+        isGptImageLike &&
+        typeof FormData === 'function' &&
+        typeof Blob === 'function'
+
+      const tryExtractItem = (resJson, usedModel, usedEndpoint, refStrategy) => {
+        const item = resJson?.data?.[0] || {}
+        const resolvedUrl = item.url ? resolveRelativeMediaUrl(item.url, base) : ''
+        const val = resolvedUrl || item.b64_json || ''
+        if (!val) return null
+        return {
+          result: {
+            resultVal: val,
+            resultFormat: resolvedUrl ? 'url' : 'base64',
+            raw: {
+              ...(resJson || {}),
+              _resolvedModel: usedModel,
+              _resolvedEndpoint: usedEndpoint,
+              _referenceStrategy: refStrategy,
+            },
+          },
+        }
+      }
+
+      let lastErr = null
+      for (let mi = 0; mi < candidateModels.length; mi++) {
+        const curModel = candidateModels[mi]
+        const size = openAiImageSize(curModel, catCfg.providerId, aspectRatio)
+        onProgress?.({
+          stage: 'cloud-submit',
+          progress: 35,
+          message: `正在调用生图模型 (${curModel}${wantEditsMultipart ? ' · 多图参考 /images/edits' : ''})...`,
+        })
+
+        // 1. 优先尝试 `/v1/images/edits` multipart 多图参考（实测 Magpie gptfree-pool/gpt-image-2.6 HTTP 200 返回高清 PNG b64_json！）
+        if (wantEditsMultipart) {
+          const editsUrl = joinUrl(base, extra.referenceEndpoint || '/images/edits')
+          const fieldName = String(extra.referenceMultipartField || 'image[]').trim() || 'image[]'
+          const buildEditForm = (fName) => {
+            const fd = new FormData()
+            fd.append('model', curModel)
+            fd.append('prompt', vars.prompt)
+            fd.append('size', size)
+            fd.append('n', '1')
+            const list = fName === 'image' ? refs.images.slice(0, 1) : refs.images.slice(0, 6)
+            list.forEach((r, idx) => {
+              const rawBuf = r.base64
+                ? Buffer.from(r.base64, 'base64')
+                : typeof r.dataUri === 'string' && r.dataUri.includes(',')
+                  ? Buffer.from(r.dataUri.split(',')[1], 'base64')
+                  : null
+              if (!rawBuf || rawBuf.length === 0) return
+              const mime = r.mime || 'image/png'
+              const ext = mime.includes('jpeg') || mime.includes('jpg') ? 'jpg' : mime.includes('webp') ? 'webp' : 'png'
+              fd.append(fName, new Blob([rawBuf], { type: mime }), `ref-${idx + 1}.${ext}`)
+            })
+            return fd
+          }
+          const editHeaders = apiKey ? { Authorization: `Bearer ${apiKey}` } : {}
+          try {
+            const editRes = await fetchJsonChecked(
+              fetchFn,
+              editsUrl,
+              { method: 'POST', headers: editHeaders, body: buildEditForm(fieldName), signal },
+              `Cloud Image Edits (${curModel})`,
+            )
+            const out = tryExtractItem(editRes.json, curModel, editsUrl, `multipart:${fieldName}(${refs.images.length})`)
+            if (out) return out
+          } catch (editErr) {
+            lastErr = editErr
+            const st = Number(editErr?.status || 0)
+            // 若网关不支持 image[] 或 /images/edits (400/404/405/415/422/501)，继续降级至 /images/generations
+            if (![400, 404, 405, 415, 422, 501].includes(st)) {
+              // 429 / 5xx 尝试下一免费 fallbackModel；否则若是最后一个模型再降级 /images/generations
+              if (mi < candidateModels.length - 1) continue
+            }
+          }
+        }
+
+        // 2. 标准 `/v1/images/generations` JSON 通道（Seedream / 聚合站支持 body.image[]，纯文生图模型自动剥离）
+        const body = { model: curModel, prompt: vars.prompt, n: 1, size }
+        if (refs?.mode === 'image-array' && refs.images.length > 0 && !isGptImageLike) {
+          body.image = refs.images.map((r) => r.dataUri)
+        }
+        const headers = { 'Content-Type': 'application/json', ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}) }
+        try {
+          const res = await fetchJsonChecked(
+            fetchFn,
+            genUrl,
+            { method: 'POST', headers, body: JSON.stringify(body), signal },
+            `Cloud Image API (${curModel})`,
+          )
+          const out = tryExtractItem(
+            res.json,
+            curModel,
+            genUrl,
+            body.image ? `json:image-array(${body.image.length})` : hasRefImages ? 'prompt-dna-fallback' : 'text2img',
+          )
+          if (out) return out
+        } catch (genErr) {
+          lastErr = genErr
+          if (mi < candidateModels.length - 1) continue
+          throw genErr
+        }
+      }
+      throw lastErr || new Error(`生图模型 ${primaryModel} 未返回有效图像`)
     },
   },
 
@@ -1513,29 +1758,43 @@ const PROTOCOL_ADAPTERS = {
 
   'volcengine-seedance': {
     async submit(ctx) {
-      const { catCfg, vars, aspectRatio, durationSec, firstFrame, lastFrame, referenceVideo, apiKey, fetchFn, signal, onProgress, refs } = ctx
+      const { catCfg, vars, aspectRatio, durationSec, generateAudio, firstFrame, lastFrame, referenceVideo, apiKey, fetchFn, signal, onProgress, refs } = ctx
       const url = joinUrl(catCfg.baseUrl || 'https://ark.cn-beijing.volces.com/api/v3', catCfg.endpoint || '/contents/generations/tasks')
-      const contentArr = [{ type: 'text', text: `${vars.prompt} --ratio ${aspectRatio} --duration ${Math.max(4, Math.min(12, Math.round(Number(durationSec) || 5)))}` }]
+      // Seedance 2.0 / 2.5 supports 4~15s multi-shot clips + native audio generation (`generate_audio`)
+      const clampedDuration = Math.max(4, Math.min(15, Math.round(Number(durationSec) || 5)))
+      const contentArr = [{ type: 'text', text: `${vars.prompt} --ratio ${aspectRatio} --duration ${clampedDuration}` }]
+      const usedUrls = new Set()
       if (firstFrame?.urlOrDataUri) {
         contentArr.push({ type: 'image_url', image_url: { url: firstFrame.urlOrDataUri }, role: 'first_frame' })
+        usedUrls.add(firstFrame.urlOrDataUri)
       }
       if (lastFrame?.urlOrDataUri) {
         contentArr.push({ type: 'image_url', image_url: { url: lastFrame.urlOrDataUri }, role: 'last_frame' })
+        usedUrls.add(lastFrame.urlOrDataUri)
       }
       if (referenceVideo?.urlOrDataUri) {
         contentArr.push({ type: 'video_url', video_url: { url: referenceVideo.urlOrDataUri }, role: 'reference_video' })
       }
-      if (!firstFrame?.urlOrDataUri && refs?.mode === 'seedance-reference') {
-        for (const r of refs.images) contentArr.push({ type: 'image_url', image_url: { url: r.dataUri }, role: 'reference_image' })
+      if (refs?.mode === 'seedance-reference' && Array.isArray(refs.images) && refs.images.length > 0) {
+        for (const r of refs.images) {
+          if (!r?.dataUri || usedUrls.has(r.dataUri)) continue
+          contentArr.push({ type: 'image_url', image_url: { url: r.dataUri }, role: 'reference_image' })
+          usedUrls.add(r.dataUri)
+        }
       }
-      onProgress?.({ stage: 'cloud-submit', progress: 20, message: `正在提交火山方舟 Seedance 视频任务 (${vars.model})...` })
+      const body = {
+        model: vars.model || 'doubao-seedance-2-5-260628',
+        content: contentArr,
+        ...(typeof generateAudio === 'boolean' ? { generate_audio: generateAudio } : {}),
+      }
+      onProgress?.({ stage: 'cloud-submit', progress: 20, message: `正在提交火山方舟 Seedance 视频任务 (${body.model} · ${clampedDuration}s${generateAudio === true ? ' · 原生音画同出' : ''})...` })
       const sub = await fetchJsonChecked(
         fetchFn,
         url,
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
-          body: JSON.stringify({ model: vars.model || 'doubao-seedance-2-5-260628', content: contentArr }),
+          body: JSON.stringify(body),
           signal,
         },
         'Volcengine Seedance',
@@ -1565,7 +1824,7 @@ const PROTOCOL_ADAPTERS = {
 
   'kling-video': {
     async submit(ctx) {
-      const { catCfg, vars, aspectRatio, durationSec, firstFrame, lastFrame, referenceVideo, apiKey, fetchFn, signal, onProgress } = ctx
+      const { catCfg, vars, aspectRatio, durationSec, generateAudio, firstFrame, lastFrame, referenceVideo, apiKey, fetchFn, signal, onProgress } = ctx
       const ep = referenceVideo?.urlOrDataUri
         ? catCfg.extraParams?.v2vEndpoint || '/v1/videos/video2video'
         : firstFrame?.urlOrDataUri || lastFrame?.urlOrDataUri
@@ -1578,6 +1837,7 @@ const PROTOCOL_ADAPTERS = {
         duration: String(Number(durationSec) >= 8 ? 10 : 5),
         aspect_ratio: aspectRatio,
         mode: 'std',
+        ...(typeof generateAudio === 'boolean' ? { sound: generateAudio ? 'on' : 'off' } : {}),
         ...(firstFrame?.urlOrDataUri ? { image: firstFrame.urlOrDataUri } : {}),
         ...(lastFrame?.urlOrDataUri ? { image_tail: lastFrame.urlOrDataUri } : {}),
         ...(referenceVideo?.urlOrDataUri ? { video_url: referenceVideo.urlOrDataUri, reference_video: referenceVideo.urlOrDataUri } : {}),
@@ -1660,15 +1920,17 @@ const PROTOCOL_ADAPTERS = {
 
   'openai-video': {
     async submit(ctx) {
-      const { catCfg, vars, aspectRatio, durationSec, firstFrame, lastFrame, referenceVideo, refs, apiKey, fetchFn, signal } = ctx
+      const { catCfg, vars, aspectRatio, durationSec, generateAudio, firstFrame, lastFrame, referenceVideo, refs, apiKey, fetchFn, signal } = ctx
       const base = catCfg.baseUrl || 'https://api.openai.com/v1'
       const endpoint = catCfg.endpoint || '/videos/generations'
       const url = joinUrl(base, endpoint)
+      const safeDur = Math.max(1, Math.min(15, Number(durationSec) || 5))
       const body = {
         model: vars.model || 'sora-2',
         prompt: vars.prompt,
-        duration: Number(durationSec) || 5,
+        duration: safeDur,
         aspect_ratio: aspectRatio,
+        ...(typeof generateAudio === 'boolean' ? { with_audio: generateAudio, generate_audio: generateAudio } : {}),
         ...(firstFrame?.urlOrDataUri ? { first_frame_image: firstFrame.urlOrDataUri, image_url: firstFrame.urlOrDataUri } : {}),
         ...(lastFrame?.urlOrDataUri ? { last_frame_image: lastFrame.urlOrDataUri } : {}),
         ...(referenceVideo?.urlOrDataUri ? { reference_video: referenceVideo.urlOrDataUri } : {}),
@@ -1945,16 +2207,24 @@ export function resolveReferenceImageCapability(catCfg = {}, protocol = '', cate
       (forced ||
         pid === 'heyang-compute-image' ||
         pid === 'local-magpie-image' ||
-        /seedream-(?:[4-9]|\d{2})|seededit|kontext/i.test(m) ||
+        /gpt-image|seedream-(?:[4-9]|\d{2})|seededit|kontext/i.test(m) ||
         (pid === 'volcengine-seedream' && /seedream-(?:[4-9]|\d{2})|seededit/i.test(m)))
     ) {
-      return { supported: true, mode: 'image-array', maxImages: 6, reason: 'Seedream 4.0+ / 聚合网关多图参考' }
+      const viaEdits = pid === 'local-magpie-image' || /gpt-image/i.test(m)
+      return {
+        supported: true,
+        mode: viaEdits ? 'edits-multipart' : 'image-array',
+        maxImages: 6,
+        reason: viaEdits ? 'Magpie / GPT-Image `/v1/images/edits` (multipart image[]) 多图锁脸锁景参考' : 'Seedream 4.0+ / 聚合网关多图参考',
+      }
     }
     if (protocol === 'kling-image') return { supported: true, mode: 'kling-image-ref', maxImages: 4, reason: '可灵 Kling 单/多图主体与人脸参考' }
     if (protocol === 'bfl-flux') return { supported: true, mode: 'bfl-image-prompt', maxImages: 4, reason: 'Flux image_prompt / Kontext 多图 input_image' }
   }
   if (category === 'video') {
-    if (protocol === 'volcengine-seedance' && (forced || /i2v|ref/i.test(m))) return { supported: true, mode: 'seedance-reference', maxImages: 4, reason: 'Seedance 参考图生视频' }
+    if (protocol === 'volcengine-seedance' && (forced || !m || /i2v|ref|seedance[-_ ]?(?:2|[2-9]\.\d)/i.test(m))) {
+      return { supported: true, mode: 'seedance-reference', maxImages: 4, reason: 'Seedance 2.0/2.5 多参考图 + 首尾帧 + V2V 生视频' }
+    }
     if (protocol === 'minimax-hailuo' && (forced || /^s2v/i.test(m))) return { supported: true, mode: 'minimax-subject', maxImages: 1, reason: 'MiniMax S2V 主体参考' }
     if (protocol === 'openai-video' && (forced || pid === 'heyang-compute-video' || pid === 'local-magpie-video' || pid === 'runway-video')) {
       return { supported: true, mode: 'openai-video-ref', maxImages: 4, reason: '聚合/Runway 视频多参考图' }
@@ -2014,13 +2284,113 @@ function recordLedgerFailure(targetRoot, job, err, phase, catCfg, category) {
   return err
 }
 
+function resolveNativeVideoAudioFlag(options = {}, catCfg = {}) {
+  const extra = catCfg && typeof catCfg.extraParams === 'object' && catCfg.extraParams ? catCfg.extraParams : {}
+  const candidates = [
+    options.generateAudio,
+    options.generate_audio,
+    options.withAudio,
+    options.with_audio,
+    options.sound,
+    extra.generateAudio,
+    extra.generate_audio,
+    extra.withAudio,
+    extra.with_audio,
+    extra.sound,
+  ]
+  for (const val of candidates) {
+    if (typeof val === 'boolean') return val
+    if (typeof val === 'string') {
+      const low = val.trim().toLowerCase()
+      if (low === 'on' || low === 'true' || low === '1' || low === 'yes') return true
+      if (low === 'off' || low === 'false' || low === '0' || low === 'no') return false
+    }
+  }
+  return undefined
+}
+
 /**
  * Save the generated asset into staging (preview → confirm → save flow) or the project
- * (assets.json registration + optional script.json binding). Idempotent for the same file.
+ * (assets.json registration + optional script binding). Idempotent for the same file.
  */
 async function deliverCloudResult(args) {
-  const { targetRoot, projectDir, savedAbs, category, catCfg, protocol, vars, cleanPrompt, lyrics, instrumental, sceneId, stageOnly, autoBindToScript, signal, onProgress, ledgerJobId = '', fileOut = null, referenceInfo = null } = args
+  const {
+    targetRoot,
+    projectDir,
+    savedAbs,
+    category,
+    catCfg,
+    protocol,
+    vars,
+    cleanPrompt,
+    lyrics,
+    instrumental,
+    sceneId,
+    stageOnly,
+    autoBindToScript,
+    signal,
+    onProgress,
+    ledgerJobId = '',
+    fileOut = null,
+    referenceInfo = null,
+    keepNativeAudio = true,
+    extractNativeAudio = true,
+    nativeAudioFormat = 'wav',
+    runCommandFn = null,
+  } = args
   const savedRel = savedAbs.slice(targetRoot.length + 1).replace(/\\/g, '/')
+
+  // Probe real video audio track via FFprobe and extract native audio (WAV/M4A) when present & retained.
+  let videoNativeAudio = null
+  if (category === 'video' && existsSync(savedAbs)) {
+    const shouldExtract = keepNativeAudio !== false && extractNativeAudio !== false
+    const nativeAudioOutDir = fileOut
+      ? join(targetRoot, fileOut.subdir)
+      : stageOnly
+        ? join(targetRoot, '.staging')
+        : join(targetRoot, 'assets', 'audio')
+    try {
+      const probed = await probeAndExtractVideoAudio(savedAbs, {
+        projectDir: targetRoot,
+        outDir: nativeAudioOutDir,
+        extract: shouldExtract,
+        format: nativeAudioFormat || 'wav',
+        filePrefix: `${basename(savedAbs, extname(savedAbs)).slice(0, 24)}-native`,
+        maxDurationSec: 180,
+        signal,
+        ...(typeof runCommandFn === 'function' ? { runCommandFn } : {}),
+      })
+      const extractedAbs = probed.extractedAudioPath || ''
+      const extractedRel =
+        extractedAbs && extractedAbs.startsWith(targetRoot)
+          ? extractedAbs.slice(targetRoot.length + 1).replace(/\\/g, '/')
+          : ''
+      videoNativeAudio = {
+        hasAudioTrack: Boolean(probed.hasAudioTrack),
+        extractedAudioPath: extractedAbs,
+        extractedAudioRelPath: extractedRel,
+        audioCodec: probed.audioCodec || '',
+        audioChannels: Number(probed.audioChannels || 0),
+        sampleRate: Number(probed.sampleRate || 0),
+        durationSec: Number(probed.durationSec || 0),
+        kept: Boolean(probed.hasAudioTrack && shouldExtract),
+        ...(probed.extractError ? { extractError: probed.extractError } : {}),
+        tmpDirUsed: probed.tmpDirUsed || '',
+      }
+    } catch {
+      videoNativeAudio = {
+        hasAudioTrack: false,
+        extractedAudioPath: '',
+        extractedAudioRelPath: '',
+        audioCodec: '',
+        audioChannels: 0,
+        sampleRate: 0,
+        durationSec: 0,
+        kept: false,
+      }
+    }
+  }
+
   // Plain file delivery (publish-pack covers): the caller owns the file — no staging, assets.json or script binding
   if (fileOut) {
     onProgress?.({ stage: 'done', progress: 100, message: `✅ 云端 ${category} 已生成：${savedRel}` })
@@ -2035,10 +2405,18 @@ async function deliverCloudResult(args) {
       path: savedRel,
       absolutePath: savedAbs,
       referenceImages: referenceInfo,
+      ...(videoNativeAudio
+        ? {
+            hasAudioTrack: videoNativeAudio.hasAudioTrack,
+            extractedAudioPath: videoNativeAudio.extractedAudioPath,
+            extractedAudioRelPath: videoNativeAudio.extractedAudioRelPath,
+            nativeAudio: videoNativeAudio,
+          }
+        : {}),
     }
   }
-  let probedDur = 0
-  if (category === 'audio' || category === 'video') {
+  let probedDur = Number(videoNativeAudio?.durationSec || 0)
+  if ((category === 'audio' || category === 'video') && !(probedDur > 0)) {
     try {
       const p = await probeAudioDuration(savedAbs, 30)
       probedDur = Number(p?.durationSec || 0)
@@ -2065,6 +2443,13 @@ async function deliverCloudResult(args) {
         instrumental: Boolean(instrumental),
         durationSec: Number(probedDur.toFixed(2)),
         sizeBytes: existsSync(savedAbs) ? statSync(savedAbs).size : 0,
+        ...(videoNativeAudio
+          ? {
+              hasAudioTrack: videoNativeAudio.hasAudioTrack,
+              extractedAudioPath: videoNativeAudio.extractedAudioPath,
+              extractedAudioRelPath: videoNativeAudio.extractedAudioRelPath,
+            }
+          : {}),
         createdAt: new Date().toISOString(),
         ...(ledgerJobId ? { ledgerJobId } : {}),
       }
@@ -2081,6 +2466,14 @@ async function deliverCloudResult(args) {
       protocol,
       path: savedRel,
       absolutePath: savedAbs,
+      ...(videoNativeAudio
+        ? {
+            hasAudioTrack: videoNativeAudio.hasAudioTrack,
+            extractedAudioPath: videoNativeAudio.extractedAudioPath,
+            extractedAudioRelPath: videoNativeAudio.extractedAudioRelPath,
+            nativeAudio: videoNativeAudio,
+          }
+        : {}),
     }
   }
 
@@ -2101,6 +2494,13 @@ async function deliverCloudResult(args) {
         source: `cloud:${catCfg.providerId}`,
         prompt: cleanPrompt,
         durationSec: probedDur || undefined,
+        ...(videoNativeAudio
+          ? {
+              hasAudioTrack: videoNativeAudio.hasAudioTrack,
+              extractedAudioPath: videoNativeAudio.extractedAudioPath,
+              extractedAudioRelPath: videoNativeAudio.extractedAudioRelPath,
+            }
+          : {}),
         importedAt: new Date().toISOString(),
         ...(ledgerJobId ? { cloudJobId: ledgerJobId } : {}),
       }
@@ -2134,6 +2534,12 @@ async function deliverCloudResult(args) {
           sc.media = [{ assetId: registeredAsset.id, path: savedRel, type: category, source: `cloud:${catCfg.providerId}` }]
           sc.mediaPath = savedRel
           sc.mediaType = category
+          if (videoNativeAudio?.hasAudioTrack) {
+            sc.hasNativeAudio = true
+            if (videoNativeAudio.extractedAudioRelPath || videoNativeAudio.extractedAudioPath) {
+              sc.nativeAudioFile = videoNativeAudio.extractedAudioRelPath || videoNativeAudio.extractedAudioPath
+            }
+          }
           writeScriptJson(targetRoot, data)
         }
       }
@@ -2151,6 +2557,14 @@ async function deliverCloudResult(args) {
     absolutePath: savedAbs,
     asset: registeredAsset,
     beatMeta,
+    ...(videoNativeAudio
+      ? {
+          hasAudioTrack: videoNativeAudio.hasAudioTrack,
+          extractedAudioPath: videoNativeAudio.extractedAudioPath,
+          extractedAudioRelPath: videoNativeAudio.extractedAudioRelPath,
+          nativeAudio: videoNativeAudio,
+        }
+      : {}),
     ...(bindSkipped ? { bindSkipped } : {}),
   }
 }
@@ -2258,6 +2672,10 @@ export async function generateCloudMediaAsset(options = {}) {
     probeMagpieFn = null,
     paidFallbackProvider = null,
     runCommandFn = null,
+    // Native audio-video (Seedance 2.0/2.5, Kling 2.6 Audio, Sora 2, Veo 3) controls
+    keepNativeAudio = true,
+    extractNativeAudio = true,
+    nativeAudioFormat = 'wav',
   } = options
 
   if (!['image', 'video', 'audio'].includes(category)) {
@@ -2283,13 +2701,18 @@ export async function generateCloudMediaAsset(options = {}) {
   }
 
   const cfg = loadCloudMediaConfig()
+  const baseCatCfg = cfg[category] || {}
+  const overrideChangesProvider = Boolean(
+    providerOverride?.providerId && baseCatCfg.providerId && providerOverride.providerId !== baseCatCfg.providerId,
+  )
   let catCfg = providerOverride
     ? {
-        ...cfg[category],
+        ...baseCatCfg,
+        ...(overrideChangesProvider ? { baseUrl: '', endpoint: '', extraParams: {} } : {}),
         ...providerOverride,
-        custom: { ...cfg[category].custom, ...(providerOverride.custom || {}) },
+        custom: { ...(baseCatCfg.custom || {}), ...(providerOverride.custom || {}) },
       }
-    : { ...cfg[category], custom: { ...(cfg[category]?.custom || {}) } }
+    : { ...baseCatCfg, custom: { ...(baseCatCfg.custom || {}) } }
 
   const fetchFn = fetchImpl || globalThis.fetch
 
@@ -2350,14 +2773,17 @@ export async function generateCloudMediaAsset(options = {}) {
       (isMagpieProvider || preferMagpie || !providerOverride || !guard.paidAllowed)
     if (routeToMagpie) {
       const magpiePreset = CLOUD_MEDIA_PRESETS[category].find((p) => p.id === `local-magpie-${category}`)
+      const keepExistingModel =
+        Boolean(providerOverride?.model) ||
+        (isMagpieProvider && Boolean(catCfg.model) && !/^magpie-image$/i.test(catCfg.model))
       catCfg = {
         ...catCfg,
         providerId: magpiePreset?.id || `local-magpie-${category}`,
         protocol: magpiePreset?.protocol || catCfg.protocol,
         baseUrl: resolvedMagpieBase,
         endpoint: magpiePreset?.endpoint || catCfg.endpoint,
-        model: providerOverride?.model || catCfg.model || magpiePreset?.defaultModel || '',
-        apiKey: String(cfg.compute?.tracks?.magpie?.apiKey || catCfg.apiKey || '').trim(),
+        model: providerOverride?.model || (keepExistingModel ? catCfg.model : magpiePreset?.defaultModel || catCfg.model || ''),
+        apiKey: String(cfg.compute?.tracks?.magpie?.apiKey || (isMagpieProvider ? catCfg.apiKey : '') || '').trim(),
       }
       computeTrack = 'local-magpie'
     } else if (guard.usedPaidFallback) {
@@ -2474,7 +2900,7 @@ export async function generateCloudMediaAsset(options = {}) {
 
   const effectiveFirstFrameUrl = firstFrame?.urlOrDataUri || String(imageUrl || '').trim()
   if (character.mentioned.length > 0) {
-    if (refCap.supported && !(protocol === 'volcengine-seedance' && effectiveFirstFrameUrl)) {
+    if (refCap.supported) {
       const images = loadReferenceImagePayloads(character.references, { maxImages: refCap.maxImages })
       if (images.length > 0) {
         refs = { mode: refCap.mode, images }
@@ -2515,7 +2941,7 @@ export async function generateCloudMediaAsset(options = {}) {
     storyAssetsMatched: storyAssetsResolved.matchedAssets.map((a) => a.code),
   }
   let explicitSignatures = []
-  if (explicitRefPaths.length > 0 && refCap.supported && !(protocol === 'volcengine-seedance' && effectiveFirstFrameUrl)) {
+  if (explicitRefPaths.length > 0 && refCap.supported) {
     const fileInputs = []
     const urlInputs = []
     for (const p of explicitRefPaths) {
@@ -2544,6 +2970,8 @@ export async function generateCloudMediaAsset(options = {}) {
     finalPrompt = `${finalPrompt}\n${storyAssetsResolved.contextSummary}`.trim()
   }
 
+  const generateAudio = category === 'video' ? resolveNativeVideoAudioFlag(options, catCfg) : undefined
+
   const vars = {
     prompt: finalPrompt,
     lyrics: effectiveLyrics || `[Instrumental]\n${finalPrompt}`,
@@ -2559,6 +2987,7 @@ export async function generateCloudMediaAsset(options = {}) {
     lastFrameImage: lastFrame?.urlOrDataUri || '',
     referenceVideo: referenceVideo?.urlOrDataUri || '',
     referenceAudio: referenceAudio?.urlOrDataUri || '',
+    ...(typeof generateAudio === 'boolean' ? { generateAudio, generate_audio: generateAudio, withAudio: generateAudio, sound: generateAudio ? 'on' : 'off' } : {}),
     coupleNames: weddingLyricsInfo.coupleDisplay || '',
     landmark: weddingLyricsInfo.landmark || '',
     instrumental: Boolean(instrumental),
@@ -2577,6 +3006,7 @@ export async function generateCloudMediaAsset(options = {}) {
     effectiveLyrics,
     aspectRatio,
     durationSec,
+    generateAudio,
     imageUrl: effectiveFirstFrameUrl,
     firstFrame,
     lastFrame,
@@ -2609,6 +3039,7 @@ export async function generateCloudMediaAsset(options = {}) {
     title,
     durationSec,
     aspectRatio,
+    ...(typeof generateAudio === 'boolean' ? { generateAudio } : {}),
     imageUrl: effectiveFirstFrameUrl,
     firstFrameSignature: firstFrame?.signature || '',
     lastFrameSignature: lastFrame?.signature || '',
@@ -2635,6 +3066,8 @@ export async function generateCloudMediaAsset(options = {}) {
           hasFirstFrame: Boolean(firstFrame),
           hasLastFrame: Boolean(lastFrame),
           hasReferenceVideo: Boolean(referenceVideo),
+          generateAudio: typeof generateAudio === 'boolean' ? generateAudio : null,
+          keepNativeAudio: keepNativeAudio !== false,
           capabilities: videoCap,
         }
       : null
@@ -2655,6 +3088,10 @@ export async function generateCloudMediaAsset(options = {}) {
     onProgress,
     fileOut,
     referenceInfo,
+    keepNativeAudio,
+    extractNativeAudio,
+    nativeAudioFormat,
+    runCommandFn,
   }
 
   const activeKey = `${targetRoot}::${paramsHash}::${fileOut ? `file:${fileOut.subdir}` : stageOnly ? 'stage' : 'project'}`

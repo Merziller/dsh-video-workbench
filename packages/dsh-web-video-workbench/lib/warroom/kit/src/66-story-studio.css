@@ -1,6 +1,6 @@
 /* ============================================================================
  * Copyright (c) 2026 绍兴市柯桥区禾杨智绘软件开发工作室 (Heyang Zhihui Software Studio) & Merziller.
- * 《禾杨视频工坊》Wave W2-B · 制片导演舱原生样式 (66-story-studio.css)
+ * 《禾杨视频工坊》V2.0.0 · 制片导演舱原生样式 (66-story-studio.css)
  * 严格消费现役 3 套大屏皮肤的 --pk-* CSS 变量（nova-deck / ink-loom / prism-lab），严禁硬编码背景与字色！
  * ============================================================================ */
 
@@ -11,7 +11,7 @@
   min-width: 0;
 }
 
-/* 顶部 60fps 琉璃光学八步流水线舞台容器 */
+/* 顶部 60fps 琉璃光学流水线舞台容器 */
 .pk-ss-stage-card {
   position: relative;
   border-radius: var(--pk-radius, 10px);
@@ -78,32 +78,33 @@
   50% { transform: scale(1.35); opacity: 0.45; }
 }
 
-/* 5 大实战页签条 */
+/* 顶层实战页签条 */
 .pk-ss-tabs {
   display: flex;
   align-items: center;
-  gap: 6px;
+  flex-wrap: wrap;
+  gap: 5px;
   padding: 4px;
   border-radius: var(--pk-radius, 10px);
   border: 1px solid var(--pk-line);
   background: var(--pk-bg2);
-  overflow-x: auto;
 }
 
 .pk-ss-tab {
-  flex: 1 0 auto;
+  flex: 1 1 auto;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  height: 32px;
-  padding: 0 12px;
+  gap: 4px;
+  height: 30px;
+  padding: 0 9px;
   border-radius: var(--pk-radius-sm, 6px);
   border: 1px solid transparent;
   background: transparent;
   color: var(--pk-ink2);
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 600;
+  white-space: nowrap;
   cursor: pointer;
   transition: background 0.18s var(--pk-ease), color 0.18s var(--pk-ease), border-color 0.18s var(--pk-ease), transform 0.16s var(--pk-ease);
 }
@@ -128,8 +129,9 @@
 /* 活体流光信息卡片 */
 .pk-ss-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
   gap: 10px;
+  min-width: 0;
 }
 
 .pk-ss-card {
@@ -138,6 +140,7 @@
   border-radius: var(--pk-radius, 10px);
   border: 1px solid var(--pk-line);
   background: var(--pk-bg2);
+  min-width: 0;
   transition: border-color 0.2s var(--pk-ease), transform 0.2s var(--pk-ease), box-shadow 0.2s var(--pk-ease);
   overflow: hidden;
 }
@@ -152,17 +155,19 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 8px;
   font-size: 12.5px;
   font-weight: 700;
   color: var(--pk-ink);
-  margin-bottom: 6px;
+  margin-bottom: 8px;
 }
 
 .pk-ss-card-sub {
   font-size: 11.5px;
   color: var(--pk-ink2);
-  line-height: 1.5;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
 }
 
 .pk-ss-mono {
@@ -181,6 +186,7 @@
   border: 1px solid var(--pk-line);
   background: var(--pk-bg3);
   color: var(--pk-ink2);
+  white-space: nowrap;
 }
 
 .pk-ss-badge.is-ok {
@@ -202,22 +208,24 @@
 }
 
 .pk-ss-badge.is-acc {
-  color: var(--pk-acc);
-  border-color: color-mix(in srgb, var(--pk-acc) 45%, var(--pk-line));
-  background: var(--pk-acc-soft);
+  color: color-mix(in srgb, var(--pk-acc) 55%, var(--pk-ink));
+  border-color: color-mix(in srgb, var(--pk-acc) 55%, var(--pk-line));
+  background: color-mix(in srgb, var(--pk-acc) 16%, transparent);
 }
 
 /* 表单字段布局 */
 .pk-ss-form-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
   gap: 10px;
+  min-width: 0;
 }
 
 .pk-ss-field {
   display: flex;
   flex-direction: column;
   gap: 4px;
+  min-width: 0;
 }
 
 .pk-ss-field label {
@@ -230,15 +238,22 @@
 .pk-ss-select,
 .pk-ss-textarea {
   width: 100%;
+  min-width: 0;
   padding: 7px 10px;
   border-radius: var(--pk-radius-sm, 6px);
   border: 1px solid var(--pk-line2, var(--pk-line));
-  background: var(--pk-bg3);
+  background: var(--pk-bg);
   color: var(--pk-ink);
   font-family: inherit;
   font-size: 12.5px;
   outline: none;
   transition: border-color 0.16s var(--pk-ease);
+}
+
+.pk-ss-select option,
+.pk-ss-select optgroup {
+  background-color: var(--pk-bg);
+  color: var(--pk-ink);
 }
 
 .pk-ss-input:focus,
@@ -247,40 +262,264 @@
   border-color: var(--pk-acc);
 }
 
-/* 情绪曲线条形图 */
+.pk-ss-textarea--code {
+  font-family: var(--pk-font-mono);
+  font-size: 11.5px;
+  line-height: 1.55;
+  resize: vertical;
+}
+
+/* ============================================================================
+ * 彻底修复「三世情绪曲线 & 节拍张力分布」柱状图底部文字重叠（3 套皮肤明暗 6 态 0 重叠 0 裁切）
+ * 独立三段式网格列：[顶部数值] + [固定高度柱槽] + [自适应换行 X 轴标签区]
+ * ============================================================================ */
 .pk-ss-emotion-bars {
   display: grid;
-  grid-template-columns: repeat(6, 1fr);
-  gap: 8px;
-  align-items: end;
-  height: 82px;
-  padding: 8px 6px 2px;
+  grid-template-columns: repeat(auto-fit, minmax(52px, 1fr));
+  gap: 8px 6px;
+  align-items: stretch;
+  padding: 12px 8px 10px;
   border-radius: var(--pk-radius-sm, 6px);
   background: var(--pk-bg3);
   border: 1px solid var(--pk-line);
+  min-width: 0;
 }
 
 .pk-ss-ebar-col {
   display: flex;
   flex-direction: column;
   align-items: center;
+  justify-content: flex-start;
   gap: 4px;
-  height: 100%;
-  justify-content: flex-end;
+  min-width: 0;
+}
+
+.pk-ss-ebar-val {
+  flex: 0 0 auto;
+  font-family: var(--pk-font-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1.25;
+  color: var(--pk-ink);
+  opacity: 0.9;
+}
+
+.pk-ss-ebar-track {
+  flex: 0 0 68px;
+  height: 68px;
+  width: 100%;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding-bottom: 3px;
+  border-bottom: 1px solid var(--pk-line2, var(--pk-line));
 }
 
 .pk-ss-ebar-fill {
   width: 100%;
   max-width: 28px;
+  min-height: 6px;
+  max-height: 62px;
   border-radius: 4px 4px 1px 1px;
   background: linear-gradient(180deg, var(--pk-acc), color-mix(in srgb, var(--pk-acc) 35%, var(--pk-bg3)));
   transition: height 0.35s var(--pk-ease);
 }
 
 .pk-ss-ebar-lbl {
+  flex: 1 0 auto;
+  width: 100%;
+  min-height: 30px;
+  padding-top: 4px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 2px;
+  text-align: center;
   font-size: 10px;
-  color: var(--pk-ink3, var(--pk-ink2));
-  white-space: nowrap;
+  line-height: 1.3;
+  color: var(--pk-ink2);
+  white-space: normal;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+}
+
+.pk-ss-ebar-act {
+  font-family: var(--pk-font-mono);
+  font-size: 9.5px;
+  font-weight: 700;
+  color: color-mix(in srgb, var(--pk-acc) 55%, var(--pk-ink));
+  line-height: 1.2;
+}
+
+.pk-ss-emotion-note {
+  margin-top: 12px;
+  padding-top: 9px;
+  border-top: 1px dashed var(--pk-line);
+  font-size: 11.5px;
+  line-height: 1.55;
+  color: var(--pk-ink2);
+  overflow-wrap: anywhere;
+}
+
+/* ============================================================================
+ * V2.0.0 AI 剧本写作 / 六维润色 / 钩子对照 / 模型优先级指南专属组件
+ * ============================================================================ */
+.pk-ss-seg-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.pk-ss-pill-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: var(--pk-radius-sm, 6px);
+  border: 1px solid var(--pk-line2, var(--pk-line));
+  background: var(--pk-bg3);
+  color: var(--pk-ink2);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.16s var(--pk-ease), color 0.16s var(--pk-ease), border-color 0.16s var(--pk-ease);
+}
+
+.pk-ss-pill-btn:hover {
+  color: var(--pk-ink);
+  border-color: var(--pk-acc);
+  background: color-mix(in srgb, var(--pk-acc) 12%, var(--pk-bg3));
+}
+
+.pk-ss-pill-btn.is-active {
+  background: var(--pk-acc);
+  color: var(--pk-acc-ink, var(--pk-on-acc, var(--pk-bg)));
+  border-color: var(--pk-acc);
+}
+
+.pk-ss-hook-box {
+  padding: 10px 12px;
+  border-radius: var(--pk-radius-sm, 6px);
+  border: 1px solid color-mix(in srgb, var(--pk-acc) 35%, var(--pk-line));
+  background: color-mix(in srgb, var(--pk-acc) 6%, var(--pk-bg3));
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.pk-ss-hook-box.is-ending {
+  border-color: color-mix(in srgb, var(--pk-warn) 42%, var(--pk-line));
+  background: color-mix(in srgb, var(--pk-warn) 7%, var(--pk-bg3));
+}
+
+.pk-ss-hook-line {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--pk-ink);
+  line-height: 1.45;
+}
+
+/* 六维润色进度条评分卡 */
+.pk-ss-score-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+  gap: 8px;
+}
+
+.pk-ss-score-item {
+  padding: 8px 10px;
+  border-radius: var(--pk-radius-sm, 6px);
+  border: 1px solid var(--pk-line);
+  background: var(--pk-bg3);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.pk-ss-score-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+  color: var(--pk-ink2);
+}
+
+.pk-ss-score-bar {
+  height: 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--pk-line2, var(--pk-line)) 65%, transparent);
+  overflow: hidden;
+}
+
+.pk-ss-score-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--pk-acc), var(--pk-ok));
+  transition: width 0.3s var(--pk-ease);
+}
+
+/* 修改对照 Diff 卡片 */
+.pk-ss-diff-card {
+  padding: 9px 11px;
+  border-radius: var(--pk-radius-sm, 6px);
+  border: 1px solid var(--pk-line);
+  background: var(--pk-bg3);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 11.5px;
+}
+
+.pk-ss-diff-before {
+  padding: 4px 8px;
+  border-radius: 4px;
+  border-left: 2px solid var(--pk-err);
+  background: color-mix(in srgb, var(--pk-err) 9%, transparent);
+  color: var(--pk-ink2);
+  line-height: 1.45;
+}
+
+.pk-ss-diff-after {
+  padding: 4px 8px;
+  border-radius: 4px;
+  border-left: 2px solid var(--pk-ok);
+  background: color-mix(in srgb, var(--pk-ok) 10%, transparent);
+  color: var(--pk-ink);
+  line-height: 1.45;
+}
+
+/* 模型优先级路由卡 */
+.pk-ss-model-guide {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 10px;
+}
+
+.pk-ss-model-tier {
+  padding: 10px 12px;
+  border-radius: var(--pk-radius-sm, 6px);
+  border: 1px solid color-mix(in srgb, var(--pk-acc) 32%, var(--pk-line));
+  background: var(--pk-bg3);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.pk-ss-model-chain {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* V2.0 10 步胶囊快捷网格 */
+.pk-ss-step-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
 }
 
 /* Staging 180° 轴线平面预览 */
@@ -300,6 +539,8 @@
   border: 1px solid var(--pk-line);
   background: var(--pk-bg2);
   text-align: center;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 /* 客户锁图提示条 */
@@ -356,19 +597,127 @@
   box-shadow: 0 2px 10px color-mix(in srgb, var(--pk-ink) 6%, transparent);
 }
 
-/* V1.0.0 提示词源码查看区与合同返修审计条（100% 消费 --pk-* 语义变量） */
-.pk-ss-prompt-pre {
-  margin: 8px 0 0;
+/* V2.0.0 提示词源码查看区与合同返修审计条（100% 消费 --pk-* 语义变量） */
+
+/* V2.1 三模式声画切换卡片 & 角色声纹锁定合同行（严格使用 --pk-* 语义变量，3 皮肤 0 溢出） */
+.pk-ss-av-switch {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 8px;
+  min-width: 0;
+}
+
+.pk-ss-av-warn {
+  margin-top: 4px;
+  font-size: 10.5px;
+  line-height: 1.4;
+  color: var(--pk-warn);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.pk-ss-av-alert {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: var(--pk-radius-sm, 6px);
+  border: 1px solid color-mix(in srgb, var(--pk-warn) 55%, var(--pk-line));
+  background: color-mix(in srgb, var(--pk-warn) 12%, var(--pk-bg3));
+  color: var(--pk-warn);
+  font-size: 11.5px;
+  line-height: 1.5;
+  font-weight: 600;
+}
+
+.pk-ss-av-opt {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
   padding: 10px 12px;
-  max-height: 320px;
-  overflow: auto;
   border-radius: var(--pk-radius-sm, 6px);
   border: 1px solid var(--pk-line2, var(--pk-line));
   background: var(--pk-bg3);
+  color: var(--pk-ink2);
+  text-align: left;
+  cursor: pointer;
+  min-width: 0;
+  transition: border-color 0.16s var(--pk-ease), background 0.16s var(--pk-ease), color 0.16s var(--pk-ease);
+}
+
+.pk-ss-av-opt:hover {
+  border-color: var(--pk-acc);
+  color: var(--pk-ink);
+}
+
+.pk-ss-av-opt.is-active {
+  border-color: var(--pk-acc);
+  background: color-mix(in srgb, var(--pk-acc) 14%, var(--pk-bg3));
+  color: var(--pk-ink);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--pk-acc) 45%, transparent);
+}
+
+.pk-ss-av-opt-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--pk-ink);
+}
+
+.pk-ss-av-opt-desc {
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--pk-ink2);
+  overflow-wrap: anywhere;
+}
+
+.pk-ss-voice-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.pk-ss-voice-row {
+  display: grid;
+  grid-template-columns: minmax(150px, 1.1fr) minmax(130px, 1fr) minmax(140px, 1.2fr) minmax(110px, 0.85fr) 74px;
+  gap: 8px;
+  align-items: end;
+  padding: 9px 10px;
+  border-radius: var(--pk-radius-sm, 6px);
+  border: 1px solid var(--pk-line);
+  background: var(--pk-bg3);
+  min-width: 0;
+}
+
+@media (max-width: 860px) {
+  .pk-ss-voice-row {
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  }
+}
+
+.pk-ss-shot-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+.pk-ss-prompt-pre {
+  margin: 10px 0 0;
+  padding: 12px 14px;
+  max-height: 380px;
+  overflow: auto;
+  border-radius: var(--pk-radius-sm, 6px);
+  border: 1px solid var(--pk-line2, var(--pk-line));
+  background: var(--pk-bg);
   color: var(--pk-ink);
   font-family: var(--pk-font-mono);
   font-size: 11.5px;
-  line-height: 1.55;
+  line-height: 1.6;
   white-space: pre-wrap;
   word-break: break-word;
 }

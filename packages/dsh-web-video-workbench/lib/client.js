@@ -149,6 +149,7 @@ window.__ModuleLoader__?.load({
       'delivery/save-as',
       'cloud-media/test', 'connection-test',
       'anime/create', 'anime/update', 'anime/rebuild', 'anime/delete', 'anime/local/install', 'anime/cloud', 'anime/cloud/test',
+      'story-prompts',
     ])
     // POSTs that only read / preview — no host refresh afterwards
     const KIT_API_NO_REFRESH = new Set([
@@ -161,6 +162,7 @@ window.__ModuleLoader__?.load({
       'plaza/fill-suggest',
       'anime/cloud/test',
       'clips/update', 'clips/reveal',
+      'story-prompts',
     ])
     // Raw binary uploads (body = file bytes, metadata in the query string)
     const KIT_UPLOAD_PATHS = new Set(['assets/upload', 'bgm/upload', 'reference/upload', 'skin/upload', 'anime/upload'])

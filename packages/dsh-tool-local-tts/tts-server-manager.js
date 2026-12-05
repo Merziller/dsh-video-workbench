@@ -30,6 +30,56 @@ export async function getTtsServerHealth(timeoutMs = 2500, engineId = '') {
       message: ok ? 'Windows 系统内置语音就绪（0 显存纯 CPU）' : '仅支持 Windows 平台',
     }
   }
+  if (spec.kind === 'edge-tts') {
+    return {
+      reachable: true,
+      ready: true,
+      engine: spec.id,
+      engineName: spec.name,
+      kind: spec.kind,
+      fallbackOnly: true,
+      vramBadge: spec.vramBadge,
+      message: 'Edge-TTS 命令行兜底模式（仅在无本地 GPU/无商用 API 时启用）',
+    }
+  }
+  if (spec.kind === 'fish-audio') {
+    const isLocal = /127\.0\.0\.1|localhost/i.test(String(spec.endpoint || ''))
+    const ok = isLocal || Boolean(String(spec.apiKey || process.env.FISH_AUDIO_API_KEY || '').trim())
+    return {
+      reachable: ok,
+      ready: ok,
+      engine: spec.id,
+      engineName: spec.name,
+      kind: spec.kind,
+      endpoint: spec.endpoint || 'https://api.fish.audio/v1/tts',
+      vramBadge: spec.vramBadge,
+      message: ok ? `Fish Audio 语音就绪 (${spec.model || 'speech-1.6'})` : '请先填写 Fish Audio API Key',
+    }
+  }
+  if (spec.kind === 'cosyvoice2') {
+    const ep = String(spec.endpoint || 'http://127.0.0.1:9882/tts').trim()
+    const ctrl = new AbortController()
+    const t = setTimeout(() => ctrl.abort(), timeoutMs)
+    try {
+      const origin = new URL(ep).origin
+      const res = await fetch(origin, { method: 'GET', signal: ctrl.signal }).catch(() => null)
+      const reachable = Boolean(res)
+      return {
+        reachable,
+        ready: reachable,
+        engine: spec.id,
+        engineName: spec.name,
+        kind: spec.kind,
+        endpoint: ep,
+        vramBadge: spec.vramBadge,
+        message: reachable ? `CosyVoice 2 HTTP 服务在线 (${ep})` : `CosyVoice 2 HTTP 服务未启动 (${ep})`,
+      }
+    } catch {
+      return { reachable: false, ready: false, engine: spec.id, engineName: spec.name, kind: spec.kind, endpoint: ep, vramBadge: spec.vramBadge }
+    } finally {
+      clearTimeout(t)
+    }
+  }
   if (spec.kind === 'minimax-tts') {
     const ok = Boolean(String(spec.apiKey || process.env.MINIMAX_API_KEY || '').trim())
     return {
@@ -227,6 +277,9 @@ function spawnServer(engineId = 'indextts25') {
     FOR_DISABLE_CONSOLE_CTRL_HANDLER: '1',
     HF_HOME: join(root, 'checkpoints'),
     HF_ENDPOINT: process.env.HF_ENDPOINT || 'https://hf-mirror.com',
+    HF_HUB_OFFLINE: process.env.HF_HUB_OFFLINE || '1',
+    TRANSFORMERS_OFFLINE: process.env.TRANSFORMERS_OFFLINE || '1',
+    INDEXTTS_QWEN_EMO: process.env.INDEXTTS_QWEN_EMO ?? '0',
     TRANSFORMERS_CACHE: join(root, 'tf_download'),
     GRADIO_TEMP_DIR: join(REPO_ROOT, '.tmp', 'gradio'),
     XFORMERS_FORCE_DISABLE_TRITON: '1',

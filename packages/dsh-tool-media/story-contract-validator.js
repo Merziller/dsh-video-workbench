@@ -297,6 +297,184 @@ export function detectI2vStaticAppearanceBloat(motionPrompt = '') {
   }
 }
 
+function validateStep0aScriptWriting(data, context = {}) {
+  const errors = []
+  const warnings = []
+
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    errors.push(
+      makeIssue('CONTRACT_INVALID_ROOT_TYPE', 'Step 0A 原创写剧本输出必须为 JSON 对象', {
+        path: '$',
+        fixHint: '返回含 title, highConcept, logline, openingHook, endingHook, characters, emotionCurve, scenes, complianceCheck, selfReview 的纯 JSON 对象',
+      }),
+    )
+    return { errors, warnings, normalizedData: data }
+  }
+
+  for (const field of ['title', 'highConcept', 'logline']) {
+    if (!String(data[field] || '').trim()) {
+      errors.push(makeIssue('CONTRACT_MISSING_FIELD', `缺少必填字段 ${field}`, { path: field }))
+    }
+  }
+
+  const totalSec = Number(data.totalTargetSec)
+  if (!Number.isFinite(totalSec) || totalSec <= 0) {
+    errors.push(makeIssue('CONTRACT_INVALID_DURATION', `totalTargetSec 必须为正数（当前 ${data.totalTargetSec}）`, { path: 'totalTargetSec' }))
+  }
+
+  // 强制校验前 3 秒黄金开头钩子三重锁
+  const oh = data.openingHook
+  if (!oh || typeof oh !== 'object' || Array.isArray(oh)) {
+    errors.push(
+      makeIssue('CONTRACT_MISSING_OPENING_HOOK', '缺少前 3 秒黄金留人钩子对象 openingHook（visualShock / hookLine / curiosityGap）', {
+        path: 'openingHook',
+        fixHint: '补齐 openingHook: { windowSec: 3, visualShock, hookLine, curiosityGap }',
+      }),
+    )
+  } else {
+    if (!String(oh.visualShock || '').trim()) {
+      errors.push(makeIssue('CONTRACT_MISSING_FIELD', 'openingHook 缺少 visualShock（0~3s 首帧视觉冲击）', { path: 'openingHook.visualShock' }))
+    }
+    if (!String(oh.hookLine || '').trim()) {
+      errors.push(makeIssue('CONTRACT_MISSING_FIELD', 'openingHook 缺少 hookLine（前 3 秒强冲突/悬念爆点句）', { path: 'openingHook.hookLine' }))
+    }
+    if (!String(oh.curiosityGap || '').trim()) {
+      warnings.push(makeIssue('CONTRACT_WEAK_OPENING_GAP', '建议补齐 openingHook.curiosityGap（核心悬念缺口问题）', { path: 'openingHook.curiosityGap', severity: 'warning' }))
+    }
+  }
+
+  // 强制校验结尾强留存/追更钩子
+  const eh = data.endingHook
+  if (!eh || typeof eh !== 'object' || Array.isArray(eh)) {
+    errors.push(
+      makeIssue('CONTRACT_MISSING_ENDING_HOOK', '缺少结尾留存/追更钩子对象 endingHook（hookType / finalVisualBeat / closingLine / commentTrigger）', {
+        path: 'endingHook',
+        fixHint: '补齐 endingHook: { hookType, finalVisualBeat, closingLine, rewatchClue, commentTrigger }',
+      }),
+    )
+  } else {
+    if (!String(eh.finalVisualBeat || '').trim()) {
+      errors.push(makeIssue('CONTRACT_MISSING_FIELD', 'endingHook 缺少 finalVisualBeat（尾镜断点或高光定格画面）', { path: 'endingHook.finalVisualBeat' }))
+    }
+    if (!String(eh.closingLine || '').trim()) {
+      errors.push(makeIssue('CONTRACT_MISSING_FIELD', 'endingHook 缺少 closingLine（结尾反转或共鸣金句）', { path: 'endingHook.closingLine' }))
+    }
+    if (!String(eh.commentTrigger || '').trim()) {
+      warnings.push(makeIssue('CONTRACT_MISSING_COMMENT_TRIGGER', '建议补齐 endingHook.commentTrigger（评论区互动提问锚点）', { path: 'endingHook.commentTrigger', severity: 'warning' }))
+    }
+  }
+
+  if (!Array.isArray(data.emotionCurve) || data.emotionCurve.length < 3) {
+    errors.push(
+      makeIssue('CONTRACT_MISSING_EMOTION_CURVE', 'emotionCurve 至少需包含 3 个情绪张力节点（起势→转折→高潮/收束）', {
+        path: 'emotionCurve',
+      }),
+    )
+  } else {
+    data.emotionCurve.forEach((pt, idx) => {
+      const score = Number(pt?.intensity1to10)
+      if (!Number.isFinite(score) || score < 1 || score > 10) {
+        errors.push(makeIssue('CONTRACT_INVALID_EMOTION_SCORE', `emotionCurve[${idx}].intensity1to10 必须位于 1~10`, { path: `emotionCurve[${idx}].intensity1to10` }))
+      }
+    })
+  }
+
+  if (!Array.isArray(data.scenes) || data.scenes.length === 0) {
+    errors.push(makeIssue('CONTRACT_MISSING_SCENES', '缺少非空分场剧本数组 scenes[]', { path: 'scenes' }))
+  } else {
+    data.scenes.forEach((sc, idx) => {
+      const p = `scenes[${idx}]`
+      if (!String(sc?.sceneId || '').trim()) errors.push(makeIssue('CONTRACT_MISSING_FIELD', `${p} 缺少 sceneId`, { path: `${p}.sceneId` }))
+      if (!String(sc?.location || '').trim()) errors.push(makeIssue('CONTRACT_MISSING_FIELD', `${p} 缺少具象 location`, { path: `${p}.location` }))
+      if (!String(sc?.actionBeat || '').trim()) errors.push(makeIssue('CONTRACT_MISSING_FIELD', `${p} 缺少可拍摄 actionBeat`, { path: `${p}.actionBeat` }))
+      if (!String(sc?.weatherAndLighting || '').trim()) {
+        warnings.push(makeIssue('CONTRACT_MISSING_WEATHER_LIGHTING', `${p} 建议补全 weatherAndLighting`, { path: `${p}.weatherAndLighting`, severity: 'warning' }))
+      }
+      const dur = Number(sc?.estDurationSec)
+      if (!Number.isFinite(dur) || dur <= 0) {
+        errors.push(makeIssue('CONTRACT_INVALID_DURATION', `${p}.estDurationSec 必须为正数`, { path: `${p}.estDurationSec` }))
+      }
+    })
+  }
+
+  if (!data.selfReview || typeof data.selfReview !== 'object') {
+    errors.push(makeIssue('CONTRACT_MISSING_SELF_REVIEW', '缺少 selfReview 自评打分对象', { path: 'selfReview' }))
+  }
+
+  return { errors, warnings, normalizedData: data }
+}
+
+function validateStep0bScriptPolish(data, context = {}) {
+  const errors = []
+  const warnings = []
+
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    errors.push(
+      makeIssue('CONTRACT_INVALID_ROOT_TYPE', 'Step 0B 剧本润色输出必须为 JSON 对象', {
+        path: '$',
+        fixHint: '返回含 roundNumber, diagnosisSummary, polishScorecard, openingHookUpgrade, endingHookUpgrade, revisionDiffs, polishedScript, nextRoundSuggestions 的纯 JSON 对象',
+      }),
+    )
+    return { errors, warnings, normalizedData: data }
+  }
+
+  if (!String(data.diagnosisSummary || '').trim()) {
+    errors.push(makeIssue('CONTRACT_MISSING_FIELD', '缺少必填字段 diagnosisSummary（原稿病灶诊断总览）', { path: 'diagnosisSummary' }))
+  }
+
+  const sc = data.polishScorecard
+  if (!sc || typeof sc !== 'object' || Array.isArray(sc)) {
+    errors.push(
+      makeIssue('CONTRACT_MISSING_SCORECARD', '缺少六维量化评分对象 polishScorecard', {
+        path: 'polishScorecard',
+        fixHint: '提供 hookOpeningScore, antiAiAndDialogueScore, pacingAndArcScore, visualShootabilityScore, endingHookScore, complianceAndCraftScore, overallScore100, passThreshold90',
+      }),
+    )
+  } else {
+    const overall = Number(sc.overallScore100)
+    if (!Number.isFinite(overall) || overall < 0 || overall > 100) {
+      errors.push(makeIssue('CONTRACT_INVALID_SCORE', `polishScorecard.overallScore100=${sc.overallScore100} 必须在 0~100 之间`, { path: 'polishScorecard.overallScore100' }))
+    }
+  }
+
+  if (!Array.isArray(data.revisionDiffs) || data.revisionDiffs.length === 0) {
+    errors.push(
+      makeIssue('CONTRACT_MISSING_REVISION_DIFFS', '缺少非空修改对照数组 revisionDiffs[]（至少列出原稿问题与改后精修对照）', {
+        path: 'revisionDiffs',
+        fixHint: '至少输出 2~3 条含 dimension, beforeExcerpt, afterExcerpt, reason 的实质修改对照',
+      }),
+    )
+  } else {
+    data.revisionDiffs.forEach((d, i) => {
+      if (!String(d?.afterExcerpt || '').trim() || !String(d?.reason || '').trim()) {
+        errors.push(makeIssue('CONTRACT_INCOMPLETE_DIFF', `revisionDiffs[${i}] 缺少 afterExcerpt 或 reason`, { path: `revisionDiffs[${i}]` }))
+      }
+    })
+  }
+
+  if (!data.openingHookUpgrade || typeof data.openingHookUpgrade !== 'object') {
+    errors.push(makeIssue('CONTRACT_MISSING_FIELD', '缺少 openingHookUpgrade（前 3 秒钩子升级对照）', { path: 'openingHookUpgrade' }))
+  }
+  if (!data.endingHookUpgrade || typeof data.endingHookUpgrade !== 'object') {
+    errors.push(makeIssue('CONTRACT_MISSING_FIELD', '缺少 endingHookUpgrade（结尾留存钩子升级对照）', { path: 'endingHookUpgrade' }))
+  }
+
+  // 校验润色后的完整剧本对象必须可直接无缝进入 Step 1~8 制片管线
+  if (!data.polishedScript || typeof data.polishedScript !== 'object' || Array.isArray(data.polishedScript)) {
+    errors.push(makeIssue('CONTRACT_MISSING_POLISHED_SCRIPT', '缺少润色定稿剧本对象 polishedScript', { path: 'polishedScript' }))
+  } else {
+    const inner = validateStep1Script(data.polishedScript, context)
+    for (const err of inner.errors || []) {
+      errors.push(makeIssue(err.code, `polishedScript.${err.path || ''}: ${err.message}`, { path: `polishedScript.${err.path || ''}`, fixHint: err.fixHint }))
+    }
+    for (const warn of inner.warnings || []) {
+      warnings.push(makeIssue(warn.code, `polishedScript.${warn.path || ''}: ${warn.message}`, { path: `polishedScript.${warn.path || ''}`, severity: 'warning' }))
+    }
+  }
+
+  return { errors, warnings, normalizedData: data }
+}
+
 function validateStep1Script(data, context = {}) {
   const errors = []
   const warnings = []
@@ -1146,6 +1324,12 @@ export function validateStepOutput(step, data, context = {}) {
 
   let res
   switch (stepKey) {
+    case 'step0a_script_writing':
+      res = validateStep0aScriptWriting(data, context)
+      break
+    case 'step0b_script_polish':
+      res = validateStep0bScriptPolish(data, context)
+      break
     case 'step1_script':
       res = validateStep1Script(data, context)
       break

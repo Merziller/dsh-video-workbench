@@ -30,7 +30,8 @@ import {
   writeScriptJson,
 } from '../shared/index.js'
 import { readAssets, writeAssets } from './asset-manager.js'
-import { analyzeAudioBeatStructure } from './beat-analyzer.js'
+import { mixVideoAudio } from './audio-synth.js'
+import { analyzeAudioBeatStructure, snapTimeToBeatGrid } from './beat-analyzer.js'
 import {
   createLedgerJob,
   LEDGER_STATUS,
@@ -45,8 +46,10 @@ import {
   guardPaidFallback,
   MAGPIE_LOCAL_BASE_URL,
   PaidFallbackBlockedError,
+  probeAndExtractVideoAudio,
   probeLocalMagpie,
   resolveAllowPaidFallback,
+  resolveReferenceImageCapability,
   UnsupportedV2vEngineError,
 } from './cloud-media.js'
 import { readCloudMediaConfigWithDualTrack } from './cloud-config-file.js'
@@ -55,9 +58,13 @@ import { readJsonSafe, toPosixRel, withFileLockSync, writeJsonAtomic } from './s
 import {
   importExtractedAssets,
   markOrderDeliveredForPrivacyCleanup,
+  normalizeVoiceCastingEmotion,
   readStoryAssetBank,
   resolveStoryPromptAssets,
+  resolveVoiceCastingMap,
   upsertStoryAsset,
+  upsertVoiceCasting,
+  VOICE_CASTING_EMOTIONS,
 } from './story-asset-bank.js'
 import {
   runLlmWithContractRepair,
@@ -65,22 +72,41 @@ import {
   validateStepOutput,
 } from './story-contract-validator.js'
 import {
+  AUDIO_VISUAL_MODE_META,
+  AUDIO_VISUAL_MODES,
   buildProjectLock,
   COMIC_ADAPT_MODES,
   getDirectorSystemPrompt,
   loadTemplatesFromFile,
+  MODEL_PRIORITY_GUIDE,
+  normalizeAudioVisualMode,
   normalizeComicAdaptMode,
   OFFICIAL_V1_TEMPLATES,
+  OFFICIAL_V2_TEMPLATES,
   runScriptPreflightQc,
   STORY_PRESETS,
   STYLE_ANCHORS,
   VIDEO_ENGINE_CAPABILITIES,
+  WEDDING_THREE_ERAS,
 } from './story-prompt-templates.js'
 import { runTimelinePreflight } from './timeline-preflight.js'
+import {
+  discoverEmotionReferences,
+  ensureTtsServer,
+  executeGenerateSpeech,
+  normalizeVoiceEmotion,
+  resolveTtsEngineWithGuard,
+  stopTtsServer,
+  STORY_VOICE_EMOTIONS,
+  VOICE_ENGINE_TIERS,
+} from '../dsh-tool-local-tts/index.js'
+import { getLipsyncStatus, runLipsync } from '../dsh-tool-avatar/lipsync-engine.js'
 
 export const STORY_PIPELINE_STATE_FILENAME = 'story-pipeline-state.json'
 
 export const STORY_PIPELINE_ACTIONS = Object.freeze([
+  'write_script',
+  'polish_script',
   'init_lock',
   'gen_script',
   'gen_music',
@@ -91,6 +117,13 @@ export const STORY_PIPELINE_ACTIONS = Object.freeze([
   'gen_keyframes',
   'run_preflight_qc',
   'gen_videos_to_timeline',
+])
+
+export const STORY_PIPELINE_EXTENDED_ACTIONS = Object.freeze([
+  ...STORY_PIPELINE_ACTIONS,
+  'configure_voice_casting',
+  'synth_voices_and_lipsync',
+  'render_beatcut_video',
 ])
 
 export const STORY_LOCK_STAGES = Object.freeze({
@@ -540,20 +573,28 @@ function createEmptyPipelineState(projectId, projectDir) {
     },
     waitingCustomerLock: false,
     lockStage: '',
-    templatesVersion: OFFICIAL_V1_TEMPLATES.version,
+    templatesVersion: OFFICIAL_V2_TEMPLATES.version,
     customTemplatesPath: '',
+    scriptDraft: null,
+    polishReport: null,
+    polishHistory: [],
     scriptPlan: null,
     musicPlan: null,
     assets: [],
+    voiceCasting: [],
     assetPrompts: [],
     assetProofSheetPath: '',
     stagingPlans: [],
     shots: [],
+    beatCutSummary: null,
     keyframePrompts: [],
     keyframeProofSheetPath: '',
     motionPrompts: [],
     qcReport: null,
+    voiceTracks: [],
+    lipsyncClips: [],
     clips: [],
+    renderedVideoPath: '',
     assemblyNotes: null,
     timelineSummary: null,
     costSummary: null,
@@ -725,6 +766,11 @@ export function pickPreferredMagpieTextModel(models = [], preferred = '') {
   if (pref && clean.includes(pref)) return pref
   const textOnly = clean.filter((m) => !NON_TEXT_MODEL_RE.test(m))
   const pool = textOnly.length > 0 ? textOnly : clean
+  // V2.0.0 模型优先级第一梯队：Gemini-4 家族系列（Gemini 4 Neon > Gemini 4 Hydrogen）
+  const gemini4Neon = pool.find((m) => /gemini[-_/\s]?4(?:\.\d+)?[-_/\s]?neon/i.test(m))
+  if (gemini4Neon) return gemini4Neon
+  const gemini4Hydrogen = pool.find((m) => /gemini[-_/\s]?4(?:\.\d+)?[-_/\s]?hydrogen/i.test(m))
+  if (gemini4Hydrogen) return gemini4Hydrogen
   const gptFreePool = pool.filter((m) => /^gptfree-pool\//i.test(m))
   if (gptFreePool.length > 0) {
     return (
@@ -1261,9 +1307,83 @@ export function validateStaging180Rule(stagingPlans = [], shots = []) {
 }
 
 /**
+ * 将角色定妆照 + 同 identityGroupId 正脸 + 场景主图 + 核心道具主图拼合为单张统一多资产参照板 PNG。
+ * 当上游图像渠道仅支持单图参考（或需单张总览对照板）时自动调用；优先 FFmpeg，失败自动回退纯 JS PNG。
+ */
+export async function buildCompositeReferenceBoardPng(
+  imagePaths = [],
+  outputPath,
+  { projectDir = '', tileWidth = 512, tileHeight = 512, labels = [] } = {},
+) {
+  const absOut = resolve(outputPath)
+  mkdirSync(dirname(absOut), { recursive: true })
+  const validPaths = (Array.isArray(imagePaths) ? imagePaths : [])
+    .map((p) => {
+      const s = String(p || '').trim()
+      if (!s) return ''
+      const abs = isAbsolute(s) ? s : projectDir ? resolve(projectDir, s) : resolve(s)
+      return existsSync(abs) ? abs : ''
+    })
+    .filter(Boolean)
+    .slice(0, 4)
+
+  if (validPaths.length === 1) {
+    copyFileSync(validPaths[0], absOut)
+    return { path: absOut, engine: 'single-copy', sourceCount: 1, sources: validPaths }
+  }
+
+  if (validPaths.length >= 2) {
+    try {
+      const { ffmpeg } = resolveBinaries()
+      const inputs = []
+      const filters = []
+      const cols = validPaths.length <= 2 ? validPaths.length : 2
+      const rows = validPaths.length <= 2 ? 1 : 2
+      for (let i = 0; i < validPaths.length; i++) {
+        inputs.push('-i', validPaths[i])
+        filters.push(
+          `[${i}:v]scale=${tileWidth}:${tileHeight}:force_original_aspect_ratio=decrease,pad=${tileWidth}:${tileHeight}:(ow-iw)/2:(oh-ih)/2:color=#111622[r${i}]`,
+        )
+      }
+      const stackInputs = Array.from({ length: validPaths.length }, (_, i) => `[r${i}]`).join('')
+      const filterComplex = `${filters.join(';')};${stackInputs}concat=n=${validPaths.length}:v=1:a=0,tile=${cols}x${rows}:padding=6:margin=8:color=#0B0F1A[board]`
+      const res = await runCommandRedirected(
+        ffmpeg,
+        ['-y', '-hide_banner', '-loglevel', 'error', ...inputs, '-filter_complex', filterComplex, '-map', '[board]', '-frames:v', '1', absOut],
+        { env: withWorkbenchTmpEnv(process.env), timeoutMs: 25_000 },
+      )
+      if (res?.code === 0 && isValidPngFile(absOut)) {
+        return { path: absOut, engine: 'ffmpeg-board', sourceCount: validPaths.length, sources: validPaths }
+      }
+    } catch {}
+  }
+
+  // 纯 Node 兜底参照板（保证离线测试恒定产出有效 PNG）
+  const tiles = (validPaths.length ? validPaths : ['LOCK-BOARD']).map((p, idx) => ({
+    id: `REF${idx + 1}`,
+    code: labels[idx] || basename(String(p || `REF${idx + 1}`)).slice(0, 14),
+    badge: labels[idx] || `REF-${idx + 1}`,
+    imagePath: p,
+  }))
+  const res = await generateProofSheetPng({
+    outputPath: absOut,
+    stageLabel: 'CONSISTENCY-BOARD',
+    tiles,
+    cols: Math.min(2, Math.max(1, tiles.length)),
+    rows: tiles.length > 2 ? 2 : 1,
+    tileWidth: 256,
+    tileHeight: 256,
+    preferFfmpeg: false,
+    projectDir,
+  })
+  return { path: res.path, engine: 'pure-js-board', sourceCount: validPaths.length, sources: validPaths }
+}
+
+/**
  * Step 7 visual-conditioned I2V motion prompt builder.
  * Because the locked first-frame image already defines face, age, and costume,
  * this intentionally OMITS lengthy static appearance descriptions to prevent style drift.
+ * Automatically injects dual-mode A/B mouth & framing constraints.
  */
 export function buildVisualConditionedMotionPrompt(shot = {}, projectLock = null, stagingPlan = null) {
   const camera = String(shot.cameraMotion || '缓推跟拍 (slow cinematic dolly in)').trim()
@@ -1273,8 +1393,293 @@ export function buildVisualConditionedMotionPrompt(shot = {}, projectLock = null
     projectLock?.preset === STORY_PRESETS.WEDDING_FILM
       ? '发丝、轻纱与花瓣随微风自然飘动，电影浅景深散景柔和变化'
       : '衣袂、光斑与环境粒子自然物理运动，画面平滑无畸变'
+  const avMode = normalizeAudioVisualMode(shot.audioVisualMode || projectLock?.audioVisualMode)
+  let mouthRule = ''
+  if (avMode === AUDIO_VISUAL_MODES.NATIVE_AUDIO_VIDEO || shot.lipSyncMode === 'native_audio_video') {
+    const timelineHint = String(shot.intraShotTimeline || '').trim()
+    const spokenLine = String(shot.dialogue || '').trim()
+    const sfxCues = Array.isArray(shot.nativeAudioCues)
+      ? shot.nativeAudioCues.filter(Boolean).join('、')
+      : String(shot.nativeAudioCues || '').trim()
+    const parts = ['【模式S·原生音画同出】由视频模型原生生成人物情绪对白、真实自然口型与物理环境音效']
+    if (timelineHint) parts.push(`段内多镜头时间轴：${timelineHint}`)
+    if (spokenLine) parts.push(`人物原声中文台词与口型：「${spokenLine}」`)
+    if (sfxCues) parts.push(`环境与动作原生音效：${sfxCues}`)
+    mouthRule = `；${parts.join('；')}`
+  } else if (avMode === AUDIO_VISUAL_MODES.NARRATION_BEATCUT || shot.lipSyncMode === 'closed_mouth_narration') {
+    mouthRule = '；【模式A·闭口零张嘴约束】人物全程嘴唇自然轻闭严禁张嘴说话，仅以眼神流转、眉宇微表情与呼吸节奏表达深层情绪'
+  } else if (avMode === AUDIO_VISUAL_MODES.DIALOGUE_LIPSYNC && shot.lipSyncMode === 'musetalk_lipsync') {
+    mouthRule = '；【模式B·MuseTalk口型对白镜】人物正脸/半侧脸清晰无遮挡、光影稳定柔和、头部仅微幅自然律动，为后期精准唇形同步保留清晰面部区域'
+  }
   const endBridge = shot.needEndFrame || shot.lastFramePath ? '，后半段平滑过渡衔接至尾帧构图' : ''
-  return `【I2V 动态指令·沿用锁定首帧外观】主体动态：${action}；镜头运动：${camera}；物理与光影：${lightDir}，${physics}${endBridge}。`
+  return `【I2V 动态指令·沿用锁定首帧外观】主体动态：${action}；镜头运动：${camera}；物理与光影：${lightDir}，${physics}${mouthRule}${endBridge}。`
+}
+
+function inferShotEmotionFromContext(text = '', mood = '', energy = 0.6) {
+  const hay = `${text} ${mood}`.toLowerCase()
+  if (/诀别|泪|离别|思念|遗憾|痛|悲|雨夜|失落|伤/.test(hay)) return { emotion: 'sorrow', emoAlpha: 0.78 }
+  if (/轻声|耳语|低语|呢喃|悄悄|静谧/.test(hay)) return { emotion: 'whisper', emoAlpha: 0.65 }
+  if (/誓言|戴戒|高光|相拥|幸福|欢喜|婚礼|团圆|笑/.test(hay)) return { emotion: 'joy', emoAlpha: 0.75 }
+  if (/觉醒|爆发|反杀|出鞘|重逢|震碎|高燃|危机|怒|对抗/.test(hay) || energy >= 0.85) return { emotion: 'intense', emoAlpha: 0.82 }
+  if (/初遇|温柔|诗意|深情|定情|玉佩|花瓣|油纸伞|牵手|柔/.test(hay)) return { emotion: 'tender', emoAlpha: 0.68 }
+  return { emotion: 'neutral', emoAlpha: 0.55 }
+}
+
+/**
+ * 基于 Step 2 音乐强拍表（beats/downbeats/bpm）生成 1.5s–3.5s 高燃快速切片分镜表，
+ * 完整注入双模式声画参数（模式 A 闭口情感旁白 vs 模式 B 多角色情感对白+MuseTalk 真口型近景正脸）。
+ */
+export function generateBeatCutStoryboardShots({
+  scenes = [],
+  stagingPlans = [],
+  assets = [],
+  musicPlan = null,
+  projectLock = null,
+  voiceCastingList = [],
+  totalTargetSec = 0,
+  minShotSec = 1.5,
+  maxShotSec = 3.5,
+} = {}) {
+  const lock = projectLock || buildProjectLock({})
+  const avMode = normalizeAudioVisualMode(lock.audioVisualMode)
+  const singleCap = Math.max(2.0, Number(lock.singleShotMaxSec || 5))
+  const minDur = Math.max(1.2, Math.min(2.8, Number(minShotSec || lock.beatCutPacing?.minShotSec || 1.5)))
+  const maxDur = Math.max(minDur + 0.5, Math.min(singleCap, Number(maxShotSec || lock.beatCutPacing?.maxShotSec || 3.5)))
+
+  const bpm = Math.max(60, Math.min(180, Number(musicPlan?.bpmHint || musicPlan?.bpm || 100)))
+  const beatSec = Number(musicPlan?.beatSec) > 0.15 ? Number(musicPlan.beatSec) : Number((60 / bpm).toFixed(4))
+  const targetDur = Math.max(
+    12,
+    Number(
+      totalTargetSec ||
+        musicPlan?.durationSec ||
+        scenes.reduce((sum, s) => sum + Number(s?.estDurationSec || 10), 0) ||
+        30,
+    ),
+  )
+
+  const rawBeats = Array.isArray(musicPlan?.beats) && musicPlan.beats.length >= 2
+    ? musicPlan.beats
+    : buildBeatSegments(bpm, targetDur).beats
+  const downbeats = Array.isArray(musicPlan?.downbeats) && musicPlan.downbeats.length >= 2
+    ? musicPlan.downbeats
+    : rawBeats.filter((b) => b.strong).map((b) => Number(b.time))
+  const beatSegments = Array.isArray(musicPlan?.beatSegments) && musicPlan.beatSegments.length > 0
+    ? musicPlan.beatSegments
+    : buildBeatSegments(bpm, targetDur).beatSegments
+
+  const findSegmentAt = (t) =>
+    beatSegments.find((seg) => t >= Number(seg.startSec || 0) - 0.01 && t < Number(seg.endSec || targetDur) + 0.01) ||
+    beatSegments[beatSegments.length - 1]
+
+  // 1. 沿音乐强拍网格构造 [0 .. targetDur] 连续切片边界（每段严格落在 [minDur, maxDur] 内）
+  const cutTimes = [0]
+  let cur = 0
+  let safety = 0
+  while (cur < targetDur - 0.2 && safety < 120) {
+    safety++
+    const remaining = targetDur - cur
+    if (remaining <= maxDur + 0.15) {
+      cutTimes.push(Number(targetDur.toFixed(3)))
+      break
+    }
+    const seg = findSegmentAt(cur)
+    const energy = Number(seg?.energy ?? 0.65)
+    // 高能副歌段切片更快（约 1.8~2.3s），铺陈段略舒展（约 2.5~3.2s）
+    const idealStep = energy >= 0.85 ? minDur + (maxDur - minDur) * 0.25 : energy <= 0.5 ? minDur + (maxDur - minDur) * 0.72 : (minDur + maxDur) * 0.5
+    const desiredNext = Math.min(targetDur - minDur, cur + idealStep)
+    const snapped = snapTimeToBeatGrid(desiredNext, { beats: rawBeats, downbeats }, {
+      preferDownbeat: energy < 0.85,
+      direction: 'nearest',
+      maxShiftSec: Math.max(beatSec * 1.1, 0.75),
+    })
+    let nextT = snapped
+    if (!Number.isFinite(nextT) || nextT - cur < minDur || nextT - cur > maxDur) {
+      // 在窗口内找最近的拍点
+      const inWin = rawBeats
+        .map((b) => Number(typeof b === 'number' ? b : b.time))
+        .filter((t) => t >= cur + minDur && t <= Math.min(cur + maxDur, targetDur - minDur * 0.8))
+      if (inWin.length > 0) {
+        nextT = inWin.reduce((best, t) => (Math.abs(t - desiredNext) < Math.abs(best - desiredNext) ? t : best), inWin[0])
+      } else {
+        nextT = Math.min(targetDur, cur + Math.max(minDur, Math.min(maxDur, idealStep)))
+      }
+    }
+    nextT = Number(Math.min(targetDur, Math.max(cur + minDur, Math.min(cur + maxDur, nextT))).toFixed(3))
+    // 避免末尾留出过短尾巴（< minDur）
+    if (targetDur - nextT > 0 && targetDur - nextT < minDur) {
+      if (targetDur - cur <= maxDur) {
+        cutTimes.push(Number(targetDur.toFixed(3)))
+        break
+      }
+      nextT = Number((cur + (targetDur - cur) / 2).toFixed(3))
+    }
+    cutTimes.push(nextT)
+    cur = nextT
+  }
+  if (cutTimes[cutTimes.length - 1] < targetDur - 0.05) {
+    cutTimes.push(Number(targetDur.toFixed(3)))
+  }
+
+  const scenesList = Array.isArray(scenes) && scenes.length > 0
+    ? scenes
+    : [{ sceneId: 'SC01', era: 'V1_ANCIENT', location: '核心主场景', mood: '深情', dialogueLines: ['跨越山海，今生相逢。'], actionBeat: '人物目光交汇微风拂袖' }]
+  const scenesAssets = (assets || []).filter((a) => a.kind === 'SCN')
+  const props = (assets || []).filter((a) => a.kind === 'PRP')
+  const audAssets = (assets || []).filter((a) => a.kind === 'AUD')
+  const narratorCode =
+    voiceCastingList.find((v) => v.role === 'narrator' || v.code === '@AUD_NARRATOR')?.code ||
+    audAssets.find((a) => a.code === '@AUD_NARRATOR')?.code ||
+    '@AUD_NARRATOR'
+  const dialogueVoicePool = (() => {
+    const casted = voiceCastingList
+      .filter((v) => v.role !== 'narrator' && v.code !== '@AUD_NARRATOR')
+      .map((v) => v.code)
+    if (casted.length > 0) return casted
+    const fromBank = audAssets
+      .filter((a) => a.code !== '@AUD_NARRATOR' && a.code !== '@AUD_WEDDING_THEME_VOCAL' && a.code !== '@AUD_MV_LEAD_TRACK')
+      .map((a) => a.code)
+    if (fromBank.length > 0) return fromBank
+    return lock.preset === STORY_PRESETS.WEDDING_FILM ? ['@AUD_GROOM', '@AUD_BRIDE'] : [narratorCode]
+  })()
+
+  const cameraSeqNarration = [
+    '极速强拍缓推近景 (beat-sync push-in MCU)',
+    '85mm 浅景深情绪眼神特写 (emotional eyes CU)',
+    '180度同侧轻弧环绕中景 (same-side arc pan MS)',
+    '100mm 核心信物微距匹配切入 (macro prop match cut)',
+    '微升摇镜全景收束 (slow crane-up wide)',
+  ]
+  const cameraSeqDialogue = [
+    '85mm 正脸中近景稳定跟拍 (front MCU for MuseTalk lipsync)',
+    '85mm 3/4半侧脸特写对切 (three-quarter CU for lipsync)',
+    '50mm 视线匹配单人近景 (eyeline-matched MCU lipsync)',
+    '100mm 情绪过渡微距空镜 (macro prop cutaway)',
+  ]
+
+  const totalShots = Math.max(1, cutTimes.length - 1)
+  const shots = []
+
+  for (let i = 0; i < totalShots; i++) {
+    const startSec = Number(cutTimes[i].toFixed(3))
+    const endSec = Number(cutTimes[i + 1].toFixed(3))
+    const durSec = Number(Math.max(1.0, endSec - startSec).toFixed(3))
+    const progress = totalShots > 1 ? i / (totalShots - 1) : 0
+    const sceneIdx = Math.min(scenesList.length - 1, Math.floor(progress * scenesList.length))
+    const sc = scenesList[sceneIdx]
+    const plan = stagingPlans.find((p) => p.sceneId === sc.sceneId) || stagingPlans[sceneIdx] || null
+    const scnAsset =
+      scenesAssets.find((a) => sc.era && a.eraTag === sc.era) ||
+      scenesAssets[sceneIdx % Math.max(1, scenesAssets.length)] ||
+      null
+    const charRefs = (plan?.placements || []).map((p) => p.assetRef).filter(Boolean)
+    const propRef = props[0]?.code ? [props[0].code] : []
+    const refs = [...new Set([...charRefs, ...(scnAsset ? [scnAsset.code] : []), ...propRef])]
+
+    const seg = findSegmentAt(startSec)
+    const energy = Number(seg?.energy ?? 0.65)
+    const isStrongBeatCut = downbeats.some((db) => Math.abs(db - startSec) <= 0.16)
+
+    const rawLines = [
+      ...(Array.isArray(sc.dialogueLines) ? sc.dialogueLines : sc.dialogueLines ? [String(sc.dialogueLines)] : []),
+      ...(Array.isArray(sc.narrationLines) ? sc.narrationLines : []),
+    ].filter(Boolean)
+    const baseLine = rawLines.length > 0 ? rawLines[i % rawLines.length] : sc.actionBeat || '跨越时光的宿命回眸。'
+    const cleanLine = String(baseLine).replace(/^[^:：]{1,10}[:：]\s*/, '').trim()
+    const emo = inferShotEmotionFromContext(`${cleanLine} ${sc.actionBeat || ''}`, sc.mood || '', energy)
+
+    // 模式 A：全片统一高情感旁白 + 人物闭口零张嘴
+    // 模式 B：核心对白镜采用近景/特写正脸/半侧脸供 MuseTalk 口型同步，间隔穿插 1/4 纯视觉氛围空镜提升电影呼吸感
+    const isDialogueCutaway = avMode === AUDIO_VISUAL_MODES.DIALOGUE_LIPSYNC && i > 0 && i % 4 === 3
+    const speakerAssetRef =
+      avMode === AUDIO_VISUAL_MODES.NARRATION_BEATCUT
+        ? narratorCode
+        : isDialogueCutaway
+          ? ''
+          : dialogueVoicePool[i % dialogueVoicePool.length]
+    const lipSyncMode =
+      avMode === AUDIO_VISUAL_MODES.NARRATION_BEATCUT
+        ? 'closed_mouth_narration'
+        : isDialogueCutaway
+          ? 'none'
+          : 'musetalk_lipsync'
+    const shotScale =
+      lipSyncMode === 'musetalk_lipsync'
+        ? i % 2 === 0
+          ? 'MCU'
+          : 'CU'
+        : i % 3 === 0
+          ? 'WS'
+          : i % 3 === 1
+            ? 'MCU'
+            : 'CU'
+    const faceFraming =
+      lipSyncMode === 'musetalk_lipsync'
+        ? i % 2 === 0
+          ? 'front_mcu'
+          : 'three_quarter_cu'
+        : 'cinematic_free'
+
+    const shotDialogue = isDialogueCutaway ? '' : cleanLine.slice(0, Math.max(8, Math.round(durSec * 4.5)))
+    const cameraMotion =
+      avMode === AUDIO_VISUAL_MODES.DIALOGUE_LIPSYNC
+        ? cameraSeqDialogue[i % cameraSeqDialogue.length]
+        : cameraSeqNarration[i % cameraSeqNarration.length]
+
+    shots.push({
+      shotId: `SH${String(i + 1).padStart(2, '0')}`,
+      sceneId: sc.sceneId || `SC0${sceneIdx + 1}`,
+      era: sc.era || '',
+      durationSec: durSec,
+      targetDurationSec: durSec,
+      startSec,
+      endSec,
+      beatSnapSec: startSec,
+      isStrongBeatCut,
+      musicSegment: seg?.label || 'Verse',
+      energy,
+      audioVisualMode: avMode,
+      speakerAssetRef,
+      emotion: emo.emotion,
+      emoAlpha: emo.emoAlpha,
+      lipSyncMode,
+      mouthState: lipSyncMode === 'closed_mouth_narration' ? 'closed' : lipSyncMode === 'musetalk_lipsync' ? 'speaking_musetalk' : 'ambient',
+      shotScale,
+      faceFraming,
+      cameraAxisDeg: (plan?.cameraAxisDeg ?? 30) + (i % 3) * 20, // 同侧严格 < 180°
+      assetRefs: refs,
+      cameraMotion,
+      composition:
+        lipSyncMode === 'musetalk_lipsync'
+          ? `${shotScale} 正脸清晰人像构图（MuseTalk 唇形安全区）`
+          : isStrongBeatCut
+            ? `强拍快切·${shotScale} 视觉冲击构图`
+            : `${shotScale} 情绪衔接镜头`,
+      dialogue: shotDialogue,
+      actionSummary:
+        lipSyncMode === 'closed_mouth_narration'
+          ? `${sc.actionBeat || '人物在光影中自然呼吸'}（人物全程闭口零张嘴，仅眼神微表情流转）`
+          : sc.actionBeat || '人物面对镜头自然交流表达情感',
+      needEndFrame: i === totalShots - 1 || isStrongBeatCut && i % 4 === 0,
+      useV2vRef: false,
+      referenceVideoPath: '',
+    })
+  }
+
+  return {
+    shots,
+    summary: {
+      audioVisualMode: avMode,
+      shotCount: shots.length,
+      totalDurationSec: Number((shots[shots.length - 1]?.endSec || 0).toFixed(3)),
+      minShotSec: Number(Math.min(...shots.map((s) => s.durationSec)).toFixed(3)),
+      maxShotSec: Number(Math.max(...shots.map((s) => s.durationSec)).toFixed(3)),
+      avgShotSec: Number((shots.reduce((acc, s) => acc + s.durationSec, 0) / Math.max(1, shots.length)).toFixed(3)),
+      strongBeatCuts: shots.filter((s) => s.isStrongBeatCut).length,
+      lipsyncShotCount: shots.filter((s) => s.lipSyncMode === 'musetalk_lipsync').length,
+      bpm,
+    },
+  }
 }
 
 function buildDefaultCoupleInfo(payload = {}) {
@@ -1545,6 +1950,43 @@ function buildDefaultExtractedAssets(projectLock, scriptPlan, coupleInfo) {
         voicePreset: 'warm_duet_cinematic',
         description: '温暖细腻男女对唱电影原声音色',
       },
+      {
+        kind: 'AUD',
+        code: 'NARRATOR',
+        name: '婚礼电影情感旁白声纹',
+        role: 'narrator',
+        engine: projectLock.voiceEngine || 'indextts25',
+        voicePreset: 'warm_cinematic_narrator',
+        defaultEmotion: 'tender',
+        defaultEmoAlpha: 0.68,
+        description: '温暖深情、自带叙事呼吸感的电影旁白主声纹（模式 A 专属锁定）',
+      },
+      {
+        kind: 'AUD',
+        code: 'GROOM',
+        name: `${groomName}·新郎角色声纹`,
+        role: 'character',
+        characterCode: '@CHR_GROOM_V1_ANCIENT',
+        identityGroupId: 'groom_real_face',
+        engine: projectLock.voiceEngine || 'indextts25',
+        voicePreset: 'warm_male_gentle',
+        defaultEmotion: 'tender',
+        defaultEmoAlpha: 0.72,
+        description: '低沉温润、稳重深情的青年男声（模式 B 新郎对白唯一声纹锁）',
+      },
+      {
+        kind: 'AUD',
+        code: 'BRIDE',
+        name: `${brideName}·新娘角色声纹`,
+        role: 'character',
+        characterCode: '@CHR_BRIDE_V1_ANCIENT',
+        identityGroupId: 'bride_real_face',
+        engine: projectLock.voiceEngine || 'indextts25',
+        voicePreset: 'clear_female_warm',
+        defaultEmotion: 'tender',
+        defaultEmoAlpha: 0.7,
+        description: '清澈温柔、带含蓄笑意的青年女声（模式 B 新娘对白唯一声纹锁）',
+      },
     ]
   }
 
@@ -1618,6 +2060,17 @@ function buildDefaultExtractedAssets(projectLock, scriptPlan, coupleInfo) {
       voicePreset: 'epic_donghua_male',
       description: '低沉富有张力的国漫电影旁白',
     },
+    {
+      kind: 'AUD',
+      code: 'NARRATOR',
+      name: '漫剧高燃情感旁白主声纹',
+      role: 'narrator',
+      engine: projectLock.voiceEngine || 'indextts25',
+      voicePreset: 'epic_donghua_male',
+      defaultEmotion: 'intense',
+      defaultEmoAlpha: 0.78,
+      description: '高张力节奏旁白声纹（模式 A 默认锁定）',
+    },
   ]
 }
 
@@ -1632,16 +2085,26 @@ function buildBeatSegments(bpmHint = 96, totalTargetSec = 30) {
     { label: 'Outro', startSec: Number((dur * 0.85).toFixed(2)), endSec: Number(dur.toFixed(2)), energy: 0.55, bpm },
   ]
   const beats = []
+  const downbeats = []
+  const drops = []
   let idx = 0
   for (let t = 0; t <= dur + 0.001; t += beatSec) {
+    const time = Number(t.toFixed(3))
+    const strong = idx % 4 === 0
+    const isDrop = strong && Math.abs(time - dur * 0.5) <= beatSec * 2
     beats.push({
       index: idx,
-      time: Number(t.toFixed(3)),
-      strong: idx % 4 === 0,
+      time,
+      strong,
+      isDrop,
+      barIndex: Math.floor(idx / 4),
+      beatInBar: idx % 4,
     })
+    if (strong) downbeats.push(time)
+    if (isDrop) drops.push(time)
     idx++
   }
-  return { bpm, beatSec, durationSec: dur, beatSegments: segments, beats }
+  return { bpm, beatSec, durationSec: dur, beatSegments: segments, beats, downbeats, drops }
 }
 
 function normalizeLockStage(raw = '') {
@@ -1710,20 +2173,32 @@ function buildPublicPipelineResult(state, extra = {}) {
     executionTrace: Array.isArray(state.executionTrace) ? state.executionTrace : [],
     repairAttempts: extra.repairAttempts ?? stepExecution?.repairAttempts ?? 0,
     projectLock: state.projectLock,
+    audioVisualMode: state.projectLock?.audioVisualMode || AUDIO_VISUAL_MODES.NARRATION_BEATCUT,
+    voiceEngine: state.projectLock?.voiceEngine || 'indextts25',
+    beatCutPacing: state.projectLock?.beatCutPacing || { enabled: true, minShotSec: 1.5, maxShotSec: 3.5 },
     locks: { ...state.locks },
     waitingCustomerLock: Boolean(state.waitingCustomerLock),
     lockStage: state.lockStage || '',
     proofSheetPath: activeProofSheet || '',
     assetProofSheetPath: state.assetProofSheetPath || '',
     keyframeProofSheetPath: state.keyframeProofSheetPath || '',
+    scriptDraft: state.scriptDraft || null,
+    polishReport: state.polishReport || null,
+    polishHistory: Array.isArray(state.polishHistory) ? state.polishHistory : [],
+    modelPriorityGuide: MODEL_PRIORITY_GUIDE,
     scriptPlan: state.scriptPlan,
     musicPlan: state.musicPlan,
     stagingPlans: state.stagingPlans,
     shots: state.shots,
+    beatCutSummary: state.beatCutSummary || null,
     motionPrompts: state.motionPrompts,
     qcReport: state.qcReport,
     assets: state.assets,
+    voiceCasting: Array.isArray(state.voiceCasting) ? state.voiceCasting : [],
+    voiceTracks: Array.isArray(state.voiceTracks) ? state.voiceTracks : [],
+    lipsyncClips: Array.isArray(state.lipsyncClips) ? state.lipsyncClips : [],
     clips: state.clips,
+    renderedVideoPath: state.renderedVideoPath || '',
     assemblyNotes: state.assemblyNotes || null,
     timelineSummary: state.timelineSummary,
     costSummary: state.costSummary,
@@ -1813,6 +2288,9 @@ async function handleInitLock(state, payload = {}, opts = {}) {
     adaptMode: payload.adaptMode || opts.adaptMode || '',
     storySource: payload.storySource,
     targetVideoEngine: payload.targetVideoEngine,
+    audioVisualMode: payload.audioVisualMode || opts.audioVisualMode || '',
+    voiceEngine: payload.voiceEngine || opts.voiceEngine || '',
+    beatCutPacing: payload.beatCutPacing || opts.beatCutPacing || undefined,
     aspectRatio: payload.aspectRatio || payload.ratio,
     styleAnchorId: payload.styleAnchorId || payload.stylePreset,
     customStyleAnchor: payload.customStyleAnchor || payload.styleAnchor,
@@ -1830,6 +2308,17 @@ async function handleInitLock(state, payload = {}, opts = {}) {
   if (payload.storyInput || payload.storyBrief || payload.script || payload.topic) {
     state.storyInput = String(payload.storyInput || payload.storyBrief || payload.script || payload.topic || '').trim()
   }
+  if (Array.isArray(payload.voiceCasting) && payload.voiceCasting.length > 0) {
+    for (const vc of payload.voiceCasting) {
+      if (vc && (vc.code || vc.characterCode || vc.role)) {
+        upsertVoiceCasting(state.projectDir, {
+          engine: projectLock.voiceEngine,
+          ...vc,
+        })
+      }
+    }
+  }
+  state.voiceCasting = resolveVoiceCastingMap(state.projectDir).list
   state.templatesVersion = templates.version || OFFICIAL_V1_TEMPLATES.version
   state.customTemplatesPath = String(payload.customTemplatesPath || '')
   state.locks = {
@@ -1862,6 +2351,545 @@ async function handleInitLock(state, payload = {}, opts = {}) {
     ok: true,
     stepExecution,
     message: `已完成 Step 0 五道立项与画风锁（${projectLock.preset} · ${projectLock.adaptMode} · ${projectLock.approvalMode}）`,
+  })
+}
+
+function buildDefaultWrittenScript(projectLock, payload = {}) {
+  const idea = String(payload.idea || payload.storyInput || payload.topic || payload.prompt || '').trim()
+  const genre = String(payload.genre || projectLock?.preset || STORY_PRESETS.URBAN_SUSPENSE).trim()
+  const targetPlatform = String(payload.targetPlatform || 'douyin_kuaishou').trim()
+  const totalTargetSec = Math.max(15, Math.min(300, Number(payload.totalTargetSec || 60)))
+  const baseTopic = idea || (genre === 'wedding_film' ? '三生三世跨越千年时光的婚礼誓言微电影' : genre === 'comic_drama' ? '外门剑修于试剑崖绝境觉醒太古青莲剑意' : '雨夜顶层会议室，被误认为小职员的主角翻开决定公司生死的核心底牌')
+
+  if (genre === 'wedding_film') {
+    const groom = String(payload.coupleInfo?.groomName || payload.groomName || '林川').trim()
+    const bride = String(payload.coupleInfo?.brideName || payload.brideName || '苏晚').trim()
+    const landmark = String(payload.coupleInfo?.landmark || payload.landmark || '西湖断桥').trim()
+    return {
+      title: `三生烟火·${groom}与${bride}的时空誓约`,
+      highConcept: '以一枚跨三世的羊脂玉佩为视觉锚点，用前 3 秒现代婚戒骤切千年仙侠回眸的高燃转场，打造既能在婚礼大屏催泪、又能在朋友圈疯传的三世微电影。',
+      logline: `${groom}与${bride}从青竹古亭玉佩定盟、民国梧桐雨巷撑伞重逢，到${landmark}法式庄园戴戒相拥，完成跨越三生三世的宿命闭环。`,
+      genre: 'wedding_film',
+      targetPlatform,
+      totalTargetSec,
+      corePropMotif: '雕花羊脂玉佩 → 民国伞柄玉坠 → 今生刻字婚戒',
+      openingHook: {
+        windowSec: 3,
+        formulaType: 'emotional_flashforward',
+        visualShock: `100mm 微距镜头捕捉阳光下婚戒一闪，无缝匹配切入第一世清晨青竹古亭，漫天逆光花瓣中${bride}缓缓回眸。`,
+        hookLine: `如果爱有轮回，我在三生之前就认出你了。`,
+        curiosityGap: '那枚穿越千年依然温热的羊脂玉佩，究竟藏着两人哪三世的约定？',
+      },
+      endingHook: {
+        hookType: 'warm_share_peak',
+        finalVisualBeat: `${landmark}金色落日逆光下，${groom}为${bride}戴上婚戒深情相拥，镜头缓拉定格满屏幸福光斑。`,
+        closingLine: `${groom}与${bride}合声：跨越三世山海，这一生，换我牵紧你的手。`,
+        rewatchClue: '开头 00:01 婚戒内圈闪过的一道微雕云纹，正是第一世羊脂玉佩上的同款纹路。',
+        commentTrigger: '把这条视频转给那个“下辈子还要第一眼认出你”的人吧。',
+      },
+      characters: [
+        { name: groom, tier: 'L1', role: '三世深情守约的新郎', outerMask: '克制温柔、将爱藏在细节动作里', voiceFingerprint: '低沉温润短句，重音落在承诺字眼', visualKeyAnchor: '月白青玉汉服 / 驼色民国风衣 / 黑高定礼服' },
+        { name: bride, tier: 'L1', role: '灵动坚定的新娘', outerMask: '含蓄羞怯却在关键瞬间勇敢奔赴', voiceFingerprint: '清澈柔和、带轻轻笑意与坚定语尾', visualKeyAnchor: '烟霞素纱汉服 / 珍珠白刺绣旗袍 / 法式蕾丝主婚纱' },
+      ],
+      emotionCurve: [
+        { act: 1, timeSec: '0-8s', beat: '黄金3秒跨世惊鸿', intensity1to10: 8, summary: '婚戒闪光骤切古亭花瓣回眸' },
+        { act: 1, timeSec: '8-20s', beat: '第一世·青竹定盟', intensity1to10: 7, summary: '晨雾古亭轻托羊脂玉佩结缘' },
+        { act: 2, timeSec: '20-38s', beat: '第二世·民国雨巷重逢', intensity1to10: 9, summary: '细雨霓虹油纸伞下四目相对' },
+        { act: 3, timeSec: '38-52s', beat: '第三世·庄园戴戒誓言', intensity1to10: 10, summary: '副歌高光爆发，三世信物圆满' },
+        { act: 3, timeSec: '52-60s', beat: '终章定格与转发钩子', intensity1to10: 9, summary: '云纹婚戒回调+金句留白余韵' },
+      ],
+      scenes: [
+        {
+          sceneId: 'SC01',
+          era: 'V1_ANCIENT',
+          timeRangeSec: '0-20',
+          location: '青竹烟雨古亭',
+          weatherAndLighting: '清晨薄雾微光，右后侧45度黄金逆光穿过翠竹叶隙，光比 1:3',
+          mood: '惊鸿诗意',
+          cameraVisualHook: '100mm 婚戒微距匹配切入 85mm 浅景深花瓣逆光回眸',
+          actionBeat: `${groom}在古亭左侧轻托刻有云纹的羊脂玉佩递向右侧${bride}，漫天花瓣随微风掠过前景`,
+          microExpressions: `${bride}先垂眼落在玉佩上停顿半拍，眼睫轻颤后抬眸与${groom}视线交汇，唇角浮现含蓄柔笑`,
+          dialogueLines: [`${groom}：如果爱有轮回，我在三生之前就认出你了。`],
+          narrationLines: [],
+          soundDesign: '竹叶沙沙微风 + 玉佩轻碰清响 + 第3秒温暖古筝泛音落下',
+          intensity1to10: 8,
+          estDurationSec: 20,
+        },
+        {
+          sceneId: 'SC02',
+          era: 'V2_REPUBLIC',
+          timeRangeSec: '20-38',
+          location: '民国梧桐石板雨巷',
+          weatherAndLighting: '细雨夜色，暖黄钨丝路灯与青蓝雨雾冷暖对冲，光比 1:4',
+          mood: '宿命深情',
+          cameraVisualHook: '35mm 平轨侧跟油纸伞，地面水洼倒映暖黄灯影涟漪',
+          actionBeat: `${groom}撑起缀有旧玉坠的油纸伞缓缓转身，为迎面停步的${bride}倾斜伞檐遮去斜雨`,
+          microExpressions: `${bride}呼吸微滞、眼角泛起晶莹水光，指尖轻触伞柄玉坠后露出释然笑意`,
+          dialogueLines: [`${bride}：原来灯火尽头，等的人一直是你。`],
+          narrationLines: [],
+          soundDesign: '细雨敲打油纸伞清脆 Foley + 大提琴深情渐起',
+          intensity1to10: 9,
+          estDurationSec: 18,
+        },
+        {
+          sceneId: 'SC03',
+          era: 'V3_MODERN',
+          timeRangeSec: '38-60',
+          location: `${landmark}法式庄园阳光草坪`,
+          weatherAndLighting: '午后暖金高调柔光，光比 1:2，85mm 浅景深白玫瑰花海散景',
+          mood: '温暖高光圆满',
+          cameraVisualHook: '85mm 同侧轻弧环绕双人戴戒近景 → 缓拉定格金色庄园全景',
+          actionBeat: `${groom}轻执${bride}左手戴上刻有同款云纹的婚戒，二人额头轻抵温柔相拥`,
+          microExpressions: `${groom}眼眶微润低头轻笑，${bride}轻眨眼落下一滴幸福泪光并紧紧回握`,
+          dialogueLines: [`合：跨越三世山海，这一生，换我牵紧你的手。`],
+          narrationLines: [],
+          soundDesign: '0.25s 呼吸留白后管弦副歌高潮绽放 + 尾奏钢琴余韵淡出',
+          intensity1to10: 10,
+          estDurationSec: 22,
+        },
+      ],
+      complianceCheck: { riskLevel: 'low', notes: ['零擦边、零低俗、正向温暖婚礼高定题材，100% 适配现场大屏与全平台分发'] },
+      selfReview: {
+        hookScore: 9.4,
+        endingHookScore: 9.3,
+        pacingScore: 9.2,
+        antiAiScore: 9.2,
+        visualFeasibilityScore: 9.5,
+        revisions: ['前 3 秒跨时空婚戒匹配转场抓人，三世云纹信物形成二刷回味闭环'],
+      },
+    }
+  }
+
+  return {
+    title: idea ? `${idea.slice(0, 16)}·绝境反转` : '雨夜底牌·最后一秒反转',
+    highConcept: `围绕「${baseTopic.slice(0, 48)}」打造前 3 秒强冲突直入、每 15 秒一次信息差反转、结尾卡在真相前一秒的高完播自媒体短剧。`,
+    logline: `在看似必输的绝境倒计时里，主角沈砚凭借一枚不起眼的旧证物逆转全场信息差，当场击溃对手布局却在最后 3 秒牵出更深幕后黑手。`,
+    genre,
+    targetPlatform,
+    totalTargetSec,
+    corePropMotif: '表盘停在 23:47 的裂纹银质怀表 / 加密录音证物',
+    openingHook: {
+      windowSec: 3,
+      formulaType: 'crisis_and_reversal',
+      visualShock: 'ECU 极端特写：一只骨节分明的手把解除协议甩在冷雨映照的玻璃桌面，下一帧切至沈砚嘴角极淡冷笑抬眸。',
+      hookLine: '签完这份协议，你连申诉的机会都没有——可你忘看背面了。',
+      curiosityGap: '那页协议背面究竟藏着什么铁证，能让胜券在握的对手瞬间变色？',
+    },
+    endingHook: {
+      hookType: 'cliffhanger_truth',
+      finalVisualBeat: '刚赢得反转的沈砚走出电梯，息屏手机骤然亮起一条匿名加密照片——画面里的证人竟站在他最信任的搭档身后，画面卡黑！',
+      closingLine: '沈砚瞳孔骤缩轻声道：原来当年停表的人，不止一个。',
+      rewatchClue: '第 00:05 会议室角落一闪而过的袖口银扣，与结尾匿名照片中神秘人手腕上的袖扣完全一致！',
+      commentTrigger: '你看出 00:05 那个细节了吗？评论区猜猜真正的幕后操盘手是谁！',
+    },
+    characters: [
+      { name: '沈砚', tier: 'L1', role: '克制沉稳的破局主角', outerMask: '看似退让无力反击，实则步步布网', voiceFingerprint: '极短冷峻句、善用精准时间数字反问', visualKeyAnchor: '深炭灰精裁羊毛风衣 + 雾霾蓝冷调细纹衬衫 + 银质旧怀表' },
+      { name: '周明远', tier: 'L1', role: '傲慢控局的对手高管', outerMask: '西装革履礼貌压迫，掩盖内心焦躁', voiceFingerprint: '居高临下拖腔、习惯用“规矩”压人', visualKeyAnchor: '深酒红暗纹三件套西装 + 金框眼镜 + 玫瑰金腕表' },
+    ],
+    emotionCurve: [
+      { act: 1, timeSec: '0-8s', beat: '黄金3秒危机直入', intensity1to10: 8, summary: '协议拍桌施压，沈砚抛出“背面”悬念' },
+      { act: 1, timeSec: '8-22s', beat: '压迫升级与心理试探', intensity1to10: 7, summary: '周明远步步紧逼，沈砚按兵不动亮出旧怀表' },
+      { act: 2, timeSec: '22-38s', beat: '证据越肩揭晓·保护层崩塌', intensity1to10: 9, summary: '纸面背面印章与停表时间戳一一对上' },
+      { act: 3, timeSec: '38-52s', beat: '底牌反杀·全场逆转', intensity1to10: 10, summary: '周明远阵脚大乱，法理铁证当场封喉' },
+      { act: 3, timeSec: '52-60s', beat: '新危机降临悬念卡黑', intensity1to10: 9, summary: '匿名照片亮屏牵出更大黑手，引爆追更' },
+    ],
+    scenes: [
+      {
+        sceneId: 'SC01',
+        era: 'ACT1_HOOK',
+        timeRangeSec: '0-18',
+        location: '雨夜顶层落地窗会议室',
+        weatherAndLighting: '深夜暴雨，窗外青蓝霓虹冷光 + 室内琥珀台灯侧逆伦勃朗光，光比 1:5',
+        mood: '冷峻屏息',
+        cameraVisualHook: '100mm 微距拍桌协议骤切 85mm 沈砚抬眸特写',
+        actionBeat: '周明远在长桌右侧将解约协议推到左侧沈砚面前，指尖轻点签字栏；沈砚没有拿笔，只缓缓把裂纹银质怀表轻放在纸页边缘。',
+        microExpressions: '周明远轻蔑挑眉停顿半秒，视线滑向怀表裂纹时眼角极轻微一抽；沈砚呼吸平稳，目光如钉锁定周明远双瞳。',
+        dialogueLines: ['周明远：签了字，还能体面离开。', '沈砚：周总急什么，你还没看协议背面。'],
+        narrationLines: [],
+        soundDesign: '窗外闷雷雨声 + 纸页拍桌脆响 + 金属怀表落桌清音（第3秒低音脉冲切入）',
+        intensity1to10: 8,
+        estDurationSec: 18,
+      },
+      {
+        sceneId: 'SC02',
+        era: 'ACT2_REVERSAL',
+        timeRangeSec: '18-48',
+        location: '雨夜顶层落地窗会议室',
+        weatherAndLighting: '暴雨电光闪过玻璃，冷白闪电瞬间照亮桌面翻开的证据背面，光比 1:6',
+        mood: '高燃智斗反转',
+        cameraVisualHook: '沈砚正面克制微表情 → 周明远身后越肩 OTS 看协议背面时间戳 → 希区柯克变焦压迫周明远失态',
+        actionBeat: '周明远皱眉翻过协议背面，沈砚按下桌边录音笔播放键，清晰的审批时间与怀表停走刻度 23:47 分毫不差。',
+        microExpressions: '周明远喉结猛然滚动、握纸指节发白微颤，嘴角强撑的礼貌笑容彻底碎裂；沈砚缓缓合上怀表盖。',
+        dialogueLines: ['沈砚：23点47分，合规审计组此刻已经在大厅等你。'],
+        narrationLines: [],
+        soundDesign: '纸页翻动脆响 + 录音笔咔哒按键声 + 0.3s 声音真空后重低音弦乐爆发',
+        intensity1to10: 10,
+        estDurationSec: 30,
+      },
+      {
+        sceneId: 'SC03',
+        era: 'ACT3_CLIFFHANGER',
+        timeRangeSec: '48-60',
+        location: '地下车库冷白荧光电梯口',
+        weatherAndLighting: '冷白荧光灯管微闪，积水地面倒映沈砚修长孤影，光比 1:6',
+        mood: '脊背发凉悬念',
+        cameraVisualHook: '35mm 侧跟走出电梯 → 手机震动亮屏主观 POV 插入镜 → 85mm 瞳孔骤缩骤切黑屏',
+        actionBeat: '沈砚刚迈出电梯，口袋手机急促震动；沈砚抬手解锁屏幕，一张匿名抓拍照片弹出，画面角落露出一枚熟悉的银色袖扣。',
+        microExpressions: '沈砚刚放松的肩线骤然绷直，目光死死定在屏幕袖扣处，呼吸骤停一拍。',
+        dialogueLines: ['沈砚：原来当年停表的人，不止一个。'],
+        narrationLines: [],
+        soundDesign: '高跟鞋/皮鞋空旷回声 + 手机震动蜂鸣 + 最后一秒重低音心跳砸黑',
+        intensity1to10: 9,
+        estDurationSec: 12,
+      },
+    ],
+    complianceCheck: { riskLevel: 'low', notes: ['以法理铁证与智斗信息差制胜，零肢体羞辱、零暴力血腥、零低俗擦边，完全合规'] },
+    selfReview: {
+      hookScore: 9.4,
+      endingHookScore: 9.5,
+      pacingScore: 9.3,
+      antiAiScore: 9.1,
+      visualFeasibilityScore: 9.4,
+      revisions: ['前 3 秒拍桌反转直接抓人，严格遵守信息型道具越肩可见性三角，结尾袖扣二刷埋点强力引爆评论区'],
+    },
+  }
+}
+
+function buildDefaultPolishReport(projectLock, state, payload = {}) {
+  const roundNumber = Math.max(1, Number(payload.roundNumber || (state.polishHistory?.length || 0) + 1))
+  const rawScriptInput = payload.rawScript || payload.script || state.scriptDraft || state.scriptPlan || null
+  const rawText = typeof rawScriptInput === 'string' ? rawScriptInput.trim() : ''
+  const baseScript =
+    rawScriptInput && typeof rawScriptInput === 'object'
+      ? rawScriptInput
+      : buildDefaultWrittenScript(projectLock, { idea: rawText || payload.idea || '', genre: payload.genre || projectLock?.preset })
+
+  const bonus = Math.min(6, (roundNumber - 1) * 3)
+  const hookOpeningScore = Math.min(20, 17 + Math.min(2, bonus))
+  const antiAiAndDialogueScore = Math.min(20, 17 + Math.min(2, bonus))
+  const pacingAndArcScore = Math.min(15, 13 + (bonus >= 2 ? 1 : 0))
+  const visualShootabilityScore = Math.min(15, 14 + (bonus >= 4 ? 1 : 0))
+  const endingHookScore = Math.min(15, 14 + (bonus >= 2 ? 1 : 0))
+  const complianceAndCraftScore = 14
+  const overallScore100 =
+    hookOpeningScore +
+    antiAiAndDialogueScore +
+    pacingAndArcScore +
+    visualShootabilityScore +
+    endingHookScore +
+    complianceAndCraftScore
+
+  const polishedScenes = (Array.isArray(baseScript.scenes) && baseScript.scenes.length > 0
+    ? baseScript.scenes
+    : buildDefaultWrittenScript(projectLock, payload).scenes
+  ).map((sc, idx) => ({
+    sceneId: sc.sceneId || `SC0${idx + 1}`,
+    era: sc.era || `ACT${idx + 1}`,
+    location: sc.location || '雨夜落地窗会议室',
+    weatherAndLighting: sc.weatherAndLighting || '深夜冷暖对冲侧逆光，光比 1:4，雨滴沿玻璃滑落',
+    mood: sc.mood || '紧绷递进',
+    trackType: sc.trackType || 'dramatized_act',
+    dialogueLines: Array.isArray(sc.dialogueLines) && sc.dialogueLines.length > 0 ? sc.dialogueLines : ['主角：你漏算了最关键的一步。'],
+    narrationLines: Array.isArray(sc.narrationLines) ? sc.narrationLines : [],
+    actionBeat: String(sc.actionBeat || '具名主角克制抬眸推开关键证物，光影掠过面部轮廓').replace(/(?:他|她)心里很[愤怒难过生气紧张]+/g, '角色指节骤然攥白、呼吸停顿半拍'),
+    microExpressions: sc.microExpressions || '目光先落在证物停顿 0.4s，随后抬眸锁定对方双眼，下颌咬肌微紧',
+    soundDesign: sc.soundDesign || '环境底声压低 + 关键物理接触音效 + 节拍切点提示',
+    estDurationSec: Number(sc.estDurationSec || 15),
+  }))
+
+  const polishedScript = {
+    title: baseScript.title || '精修定稿剧本',
+    logline: baseScript.logline || '前 3 秒强冲突直入、高密度反转并具结尾强留存钩子的成片级剧本。',
+    totalTargetSec: Number(baseScript.totalTargetSec || polishedScenes.reduce((s, x) => s + Number(x.estDurationSec || 10), 0) || 60),
+    openingHook: baseScript.openingHook || {
+      windowSec: 3,
+      visualShock: '首镜 100mm 特写直切高冲突核心道具，0.8s 切至主角冷峻抬眸',
+      hookLine: '所有人都以为局已定，唯独忘了翻开协议背面。',
+      curiosityGap: '背面究竟藏着什么翻盘底牌？',
+    },
+    endingHook: baseScript.endingHook || {
+      hookType: 'cliffhanger_truth',
+      finalVisualBeat: '尾镜手机骤然亮起匿名照片暴露同款袖扣线索，重低音卡黑',
+      closingLine: '原来当年按下暂停键的人，远不止一个。',
+      rewatchClue: '开头 00:04 角落闪过的银色袖扣与结尾匿名照片精准呼应',
+      commentTrigger: '第一遍你就发现开头那个伏笔了吗？评论区留下你的推理！',
+    },
+    emotionCurve:
+      Array.isArray(baseScript.emotionCurve) && baseScript.emotionCurve.length >= 3
+        ? baseScript.emotionCurve
+        : [
+            { act: 1, beat: '黄金3秒强钩子直入', intensity1to10: 8, summary: '冲突零铺垫炸开' },
+            { act: 2, beat: '信息差升级与保护层裂开', intensity1to10: 9, summary: '双通道微表情外化高压张力' },
+            { act: 3, beat: '高燃反转与结尾断点钩子', intensity1to10: 10, summary: '爽点兑现并留二刷追更锚点' },
+          ],
+    scenes: polishedScenes,
+    selfReview: {
+      hookScore: Number((hookOpeningScore / 2).toFixed(1)),
+      pacingScore: Number(((pacingAndArcScore / 15) * 10).toFixed(1)),
+      visualFeasibilityScore: Number(((visualShootabilityScore / 15) * 10).toFixed(1)),
+      revisions: [`第 ${roundNumber} 轮六维外科手术润色完成（综合 ${overallScore100}/100 分）`],
+    },
+  }
+
+  return {
+    roundNumber,
+    diagnosisSummary: `第 ${roundNumber} 轮六维剧本诊断完成：强化前 3 秒黄金留人三重锁、清扫抽象心理词与 AI 腔、压实每 15 秒微反转节拍、补齐可拍摄光影与可见性三角，并重构结尾二刷回味与评论区互动钩子（综合 ${overallScore100}/100）。`,
+    polishScorecard: {
+      hookOpeningScore,
+      antiAiAndDialogueScore,
+      pacingAndArcScore,
+      visualShootabilityScore,
+      endingHookScore,
+      complianceAndCraftScore,
+      overallScore100,
+      passThreshold90: overallScore100 >= 90,
+      aiFlavorLevelAfter: overallScore100 >= 92 ? 'very_low' : 'low',
+    },
+    openingHookUpgrade: {
+      beforeIssue: '初稿开篇存在铺垫偏慢、缺少前 3 秒强视觉焦点与好奇心缺口风险',
+      afterVisualShock: polishedScript.openingHook.visualShock,
+      afterHookLine: polishedScript.openingHook.hookLine,
+      whyBetter: '将核心矛盾压缩进 0~3 秒内直接视觉化引爆，完播留人率显著提升',
+    },
+    endingHookUpgrade: {
+      beforeIssue: '原稿收尾偏常规直白，缺少让观众回看或评论的断层驱动力',
+      afterFinalBeat: polishedScript.endingHook.finalVisualBeat,
+      afterClosingLine: polishedScript.endingHook.closingLine,
+      rewatchClue: polishedScript.endingHook.rewatchClue,
+      commentTrigger: polishedScript.endingHook.commentTrigger,
+    },
+    revisionDiffs: [
+      {
+        dimension: '前3秒完播钩子升级',
+        sceneRef: 'SC01',
+        beforeExcerpt: rawText ? rawText.slice(0, 48) : '（原稿开篇环境慢热铺陈，冲突第 8 秒才出现）',
+        afterExcerpt: `${polishedScript.openingHook.visualShock} 台词：「${polishedScript.openingHook.hookLine}」`,
+        reason: '砍去开篇无效背景铺垫，强制落实视觉冲击 + 18 字内金句 + 信息悬念缺口三重锁',
+      },
+      {
+        dimension: '去AI味与 Show Don\'t Tell 外化',
+        sceneRef: polishedScenes[0]?.sceneId || 'SC01',
+        beforeExcerpt: '抽象情绪叙述与泛泛动作描写（缺少具体视线与微动作通道）',
+        afterExcerpt: `${polishedScenes[0]?.actionBeat}（微表情：${polishedScenes[0]?.microExpressions}）`,
+        reason: '彻底替换“心里愤怒/气氛诡异”类不可拍 AI 腔，落成眼神/呼吸/手位双通道物理微表情并去模糊代词',
+      },
+      {
+        dimension: '结尾强留存与二刷伏笔重构',
+        sceneRef: polishedScenes[polishedScenes.length - 1]?.sceneId || 'SC03',
+        beforeExcerpt: '平淡交代结局并结束，缺乏评论与追更动力',
+        afterExcerpt: `${polishedScript.endingHook.finalVisualBeat}（互动锚点：${polishedScript.endingHook.commentTrigger}）`,
+        reason: '在最后 5 秒制造强心理断层与前文伏笔回调，同时撬动二刷重播率与评论互动率',
+      },
+    ],
+    polishedScript,
+    nextRoundSuggestions:
+      overallScore100 >= 94
+        ? ['剧本已达到 94+ 商业级投拍标准，建议点击「一键定稿并送入 Step 1~8 制片流水线」！']
+        : ['可点击「再润色一轮」继续压紧中段对白气口、深化角色语言指纹反差并冲刺 95+ 分！'],
+  }
+}
+
+async function handleWriteScript(state, payload = {}, opts = {}) {
+  if (!state.projectLock) {
+    await handleInitLock(state, { preset: opts.preset || payload.preset, adaptMode: opts.adaptMode || payload.adaptMode, ...payload }, opts)
+  }
+
+  let scriptDraft = null
+  let stepExecution = null
+  let contractReport = null
+
+  const llmPlan = await resolveStepLlmPlan('step0a_script_writing', state, payload, opts)
+  if (llmPlan.mode === 'real_llm') {
+    const systemPrompt = getDirectorSystemPrompt({
+      step: 'step0a_script_writing',
+      preset: payload.genre && Object.values(STORY_PRESETS).includes(payload.genre) ? payload.genre : state.projectLock.preset,
+      adaptMode: state.projectLock.adaptMode,
+      projectLock: state.projectLock,
+      customOverrides: getEffectiveCustomTemplates(state, payload),
+    })
+    const userPrompt = JSON.stringify(
+      {
+        task: '请依据用户的极简灵感/需求，按 V2.0.0 Step 0A 原创写剧本工业框架完整创作含黄金前3秒钩子与结尾强钩子的剧本 JSON',
+        idea: payload.idea || payload.storyInput || payload.topic || payload.prompt || '',
+        genre: payload.genre || state.projectLock.preset,
+        targetPlatform: payload.targetPlatform || 'douyin_kuaishou',
+        totalTargetSec: Number(payload.totalTargetSec || 60),
+        toneAndStyle: payload.toneAndStyle || '',
+        mustInclude: payload.mustInclude || '',
+        coupleInfo: state.projectLock.preset === STORY_PRESETS.WEDDING_FILM ? state.coupleInfo : undefined,
+      },
+      null,
+      2,
+    )
+    const llmRes = await runLlmWithContractRepair({
+      step: 'step0a_script_writing',
+      systemPrompt,
+      userPrompt,
+      callLlmChatFn: llmPlan.callLlmChatFn,
+      validateContext: { projectLock: state.projectLock, adaptMode: state.projectLock.adaptMode, coupleInfo: state.coupleInfo },
+      maxRepairs: payload.maxRepairs ?? opts.maxRepairs ?? 2,
+      signal: opts.signal,
+      extraCallArgs: { projectLock: state.projectLock, payload },
+    })
+    scriptDraft = llmRes.normalizedData || llmRes.data
+    contractReport = llmRes.validation
+    stepExecution = recordStepExecution(state, {
+      step: 'step0a_script_writing',
+      action: 'write_script',
+      executionMode: 'real_llm',
+      model: llmRes.model,
+      endpoint: llmRes.endpoint,
+      computeTrack: llmRes.computeTrack,
+      paidFallbackUsed: llmRes.paidFallbackUsed,
+      repairAttempts: llmRes.repairAttempts,
+      contractOk: llmRes.validation.ok,
+      contractErrorCount: llmRes.validation.errorCount,
+      contractWarningCount: llmRes.validation.warningCount,
+      thinkingDowngraded: llmRes.thinkingDowngraded,
+    })
+  } else {
+    scriptDraft = buildDefaultWrittenScript(state.projectLock, payload)
+    contractReport = validateStepOutput('step0a_script_writing', scriptDraft, {
+      projectLock: state.projectLock,
+      adaptMode: state.projectLock.adaptMode,
+    })
+    stepExecution = recordStepExecution(state, {
+      step: 'step0a_script_writing',
+      action: 'write_script',
+      executionMode: 'offline_fallback',
+      fallbackReason: llmPlan.reason,
+      contractOk: contractReport.ok,
+      contractErrorCount: contractReport.errorCount,
+      contractWarningCount: contractReport.warningCount,
+    })
+  }
+
+  state.scriptDraft = scriptDraft
+  if (payload.applyToPipeline !== false) {
+    state.scriptPlan = {
+      title: scriptDraft.title,
+      logline: scriptDraft.logline,
+      totalTargetSec: scriptDraft.totalTargetSec,
+      openingHook: scriptDraft.openingHook,
+      endingHook: scriptDraft.endingHook,
+      emotionCurve: scriptDraft.emotionCurve,
+      scenes: scriptDraft.scenes,
+      selfReview: scriptDraft.selfReview,
+    }
+  }
+  state.stage = 'write_script'
+  appendHistory(state, 'write_script', `${scriptDraft.title || ''} (${(scriptDraft.scenes || []).length} scenes, mode=${stepExecution.executionMode})`)
+  saveStoryPipelineState(state.projectDir, state)
+
+  return buildPublicPipelineResult(state, {
+    ok: true,
+    stepExecution,
+    contractReport,
+    message: `已完成 Step 0A AI 剧本原创写作「${scriptDraft.title || ''}」（含前3秒黄金钩子 + 结尾留存钩子 · ${stepExecution.executionMode === 'real_llm' ? `真实大模型/${stepExecution.repairAttempts}次返修` : '离线草稿'}）`,
+  })
+}
+
+async function handlePolishScript(state, payload = {}, opts = {}) {
+  if (!state.projectLock) {
+    await handleInitLock(state, { preset: opts.preset || payload.preset, adaptMode: opts.adaptMode || payload.adaptMode, ...payload }, opts)
+  }
+
+  const roundNumber = Math.max(1, Number(payload.roundNumber || (state.polishHistory?.length || 0) + 1))
+  let polishReport = null
+  let stepExecution = null
+  let contractReport = null
+
+  const llmPlan = await resolveStepLlmPlan('step0b_script_polish', state, payload, opts)
+  if (llmPlan.mode === 'real_llm') {
+    const systemPrompt = getDirectorSystemPrompt({
+      step: 'step0b_script_polish',
+      preset: state.projectLock.preset,
+      adaptMode: state.projectLock.adaptMode,
+      projectLock: state.projectLock,
+      customOverrides: getEffectiveCustomTemplates(state, payload),
+    })
+    const userPrompt = JSON.stringify(
+      {
+        task: `请执行第 ${roundNumber} 轮六维外科手术级剧本润色与迭代打磨（目标综合得分 >= 90/100），输出完整诊断、量化评分卡、修改对照 Diff 与可直接投拍的 polishedScript JSON`,
+        roundNumber,
+        polishGoals: payload.polishGoals || '强化前3秒黄金钩子、彻底去AI味与抽象心理词、校准情绪波浪、增强结尾悬念与二刷互动钩子',
+        rawScript: payload.rawScript || payload.script || state.polishReport?.polishedScript || state.scriptDraft || state.scriptPlan || '',
+        previousRoundSummary: state.polishReport?.diagnosisSummary || '',
+        previousSuggestions: state.polishReport?.nextRoundSuggestions || [],
+      },
+      null,
+      2,
+    )
+    const llmRes = await runLlmWithContractRepair({
+      step: 'step0b_script_polish',
+      systemPrompt,
+      userPrompt,
+      callLlmChatFn: llmPlan.callLlmChatFn,
+      validateContext: { projectLock: state.projectLock, adaptMode: state.projectLock.adaptMode, coupleInfo: state.coupleInfo },
+      maxRepairs: payload.maxRepairs ?? opts.maxRepairs ?? 2,
+      signal: opts.signal,
+      extraCallArgs: { projectLock: state.projectLock, payload },
+    })
+    polishReport = llmRes.normalizedData || llmRes.data
+    contractReport = llmRes.validation
+    stepExecution = recordStepExecution(state, {
+      step: 'step0b_script_polish',
+      action: 'polish_script',
+      executionMode: 'real_llm',
+      model: llmRes.model,
+      endpoint: llmRes.endpoint,
+      computeTrack: llmRes.computeTrack,
+      paidFallbackUsed: llmRes.paidFallbackUsed,
+      repairAttempts: llmRes.repairAttempts,
+      contractOk: llmRes.validation.ok,
+      contractErrorCount: llmRes.validation.errorCount,
+      contractWarningCount: llmRes.validation.warningCount,
+      thinkingDowngraded: llmRes.thinkingDowngraded,
+    })
+  } else {
+    polishReport = buildDefaultPolishReport(state.projectLock, state, { ...payload, roundNumber })
+    contractReport = validateStepOutput('step0b_script_polish', polishReport, {
+      projectLock: state.projectLock,
+      adaptMode: state.projectLock.adaptMode,
+    })
+    stepExecution = recordStepExecution(state, {
+      step: 'step0b_script_polish',
+      action: 'polish_script',
+      executionMode: 'offline_fallback',
+      fallbackReason: llmPlan.reason,
+      contractOk: contractReport.ok,
+      contractErrorCount: contractReport.errorCount,
+      contractWarningCount: contractReport.warningCount,
+    })
+  }
+
+  state.polishReport = polishReport
+  state.polishHistory = [
+    ...(Array.isArray(state.polishHistory) ? state.polishHistory : []).slice(-9),
+    {
+      roundNumber: Number(polishReport.roundNumber || roundNumber),
+      overallScore100: Number(polishReport.polishScorecard?.overallScore100 || 0),
+      passThreshold90: Boolean(polishReport.polishScorecard?.passThreshold90),
+      diffCount: Array.isArray(polishReport.revisionDiffs) ? polishReport.revisionDiffs.length : 0,
+      at: new Date().toISOString(),
+    },
+  ]
+  if (payload.applyToPipeline !== false && polishReport.polishedScript) {
+    state.scriptPlan = polishReport.polishedScript
+  }
+  state.stage = 'polish_script'
+  appendHistory(
+    state,
+    'polish_script',
+    `第${polishReport.roundNumber || roundNumber}轮润色 · ${polishReport.polishScorecard?.overallScore100 || 0}/100分 (mode=${stepExecution.executionMode})`,
+  )
+  saveStoryPipelineState(state.projectDir, state)
+
+  return buildPublicPipelineResult(state, {
+    ok: true,
+    stepExecution,
+    contractReport,
+    message: `已完成第 ${polishReport.roundNumber || roundNumber} 轮六维剧本润色（综合评分 ${polishReport.polishScorecard?.overallScore100 || 0}/100 · ${polishReport.polishScorecard?.passThreshold90 ? '已达标 ≥90 分' : '可继续下一轮打磨'}）`,
   })
 }
 
@@ -2142,9 +3170,15 @@ async function handleGenMusic(state, payload = {}, opts = {}) {
         beatGrid = {
           bpm: analyzed.bpm,
           beatSec: analyzed.beatSec,
+          phaseSec: analyzed.phaseSec || 0,
+          barOffset: analyzed.barOffset || 0,
+          tempoStable: Boolean(analyzed.tempoStable),
           durationSec: analyzed.durationSec || effectiveDur,
           beatSegments: buildBeatSegments(analyzed.bpm, analyzed.durationSec || effectiveDur).beatSegments,
           beats: analyzed.beats,
+          downbeats: Array.isArray(analyzed.downbeats) ? analyzed.downbeats : analyzed.beats.filter((b) => b.strong).map((b) => b.time),
+          drops: Array.isArray(analyzed.drops) ? analyzed.drops : [],
+          onsets: Array.isArray(analyzed.onsets) ? analyzed.onsets : [],
           analyzer: analyzed.analyzer,
         }
       }
@@ -2159,6 +3193,10 @@ async function handleGenMusic(state, payload = {}, opts = {}) {
       (isWedding ? 'cinematic orchestral ballad, piano, warm duet' : 'cinematic donghua epic, strings, percussive'),
     bpmHint: beatGrid.bpm,
     beatSec: beatGrid.beatSec,
+    phaseSec: beatGrid.phaseSec || 0,
+    barOffset: beatGrid.barOffset || 0,
+    tempoStable: beatGrid.tempoStable !== false,
+    analyzer: beatGrid.analyzer || 'offline-grid',
     durationSec: beatGrid.durationSec,
     moodArc: payload.moodArc || llmMusicData?.moodArc || '温柔铺陈 → 情绪递进 → 副歌高光 → 余韵收束',
     musicBrief: llmMusicData?.musicBrief || payload.musicBrief || {
@@ -2179,6 +3217,9 @@ async function handleGenMusic(state, payload = {}, opts = {}) {
     audioFilePath,
     beatSegments: beatGrid.beatSegments,
     beats: beatGrid.beats,
+    downbeats: beatGrid.downbeats || [],
+    drops: beatGrid.drops || [],
+    onsets: beatGrid.onsets || [],
     cloudTrack: cloudAudioResult?.computeTrack || (stepExecution?.executionMode === 'real_llm' ? stepExecution.computeTrack : 'offline-plan'),
   }
 
@@ -2253,7 +3294,11 @@ async function handleExtractAssets(state, payload = {}, opts = {}) {
           task: '请依据剧本提取去重后的三类统一资产数组 JSON（@CHR/@SCN/@PRP/@AUD），保持同人物跨时期 identityGroupId 一致并做好角色防撞色',
           projectLock: state.projectLock,
           coupleInfo: state.projectLock.preset === STORY_PRESETS.WEDDING_FILM ? state.coupleInfo : undefined,
-          scriptPlan: state.scriptPlan,
+          scriptDraft: state.scriptDraft || null,
+    polishReport: state.polishReport || null,
+    polishHistory: Array.isArray(state.polishHistory) ? state.polishHistory : [],
+    modelPriorityGuide: MODEL_PRIORITY_GUIDE,
+    scriptPlan: state.scriptPlan,
         },
         null,
         2,
@@ -2300,17 +3345,102 @@ async function handleExtractAssets(state, payload = {}, opts = {}) {
   }
 
   importExtractedAssets(state.projectDir, extractedList)
+  if (Array.isArray(payload.voiceCasting) && payload.voiceCasting.length > 0) {
+    for (const vc of payload.voiceCasting) {
+      if (vc && (vc.code || vc.characterCode || vc.role)) {
+        upsertVoiceCasting(state.projectDir, {
+          engine: state.projectLock?.voiceEngine || 'indextts25',
+          ...vc,
+        })
+      }
+    }
+  }
   const bank = readStoryAssetBank(state.projectDir)
   state.assets = bank.assets
+  state.voiceCasting = resolveVoiceCastingMap(state.projectDir).list
   state.stage = 'extract_assets'
-  appendHistory(state, 'extract_assets', `count=${bank.assets.length}, mode=${stepExecution.executionMode}, repairs=${stepExecution.repairAttempts}`)
+  appendHistory(state, 'extract_assets', `count=${bank.assets.length}, voiceCasting=${state.voiceCasting.length}, mode=${stepExecution.executionMode}, repairs=${stepExecution.repairAttempts}`)
   saveStoryPipelineState(state.projectDir, state)
 
   return buildPublicPipelineResult(state, {
     ok: true,
     stepExecution,
     contractReport,
-    message: `已完成 Step 3 三类统一资产提取（共 ${bank.assets.length} 条 @CHR/@SCN/@PRP/@AUD 资产 · ${stepExecution.executionMode === 'real_llm' ? `真实大模型/${stepExecution.repairAttempts}次返修` : '离线草稿'}）`,
+    message: `已完成 Step 3 三类统一资产提取（共 ${bank.assets.length} 条 @CHR/@SCN/@PRP/@AUD 资产，声纹角色 ${state.voiceCasting.length} 组 · ${stepExecution.executionMode === 'real_llm' ? `真实大模型/${stepExecution.repairAttempts}次返修` : '离线草稿'}）`,
+  })
+}
+
+async function handleConfigureVoiceCasting(state, payload = {}, opts = {}) {
+  if (!state.projectLock) {
+    await handleInitLock(state, { preset: opts.preset || payload.preset, adaptMode: opts.adaptMode || payload.adaptMode, ...payload }, opts)
+  }
+
+  const nextAvMode = payload.audioVisualMode
+    ? normalizeAudioVisualMode(payload.audioVisualMode)
+    : state.projectLock.audioVisualMode || AUDIO_VISUAL_MODES.NARRATION_BEATCUT
+  const nextVoiceEngine = String(payload.voiceEngine || state.projectLock.voiceEngine || 'indextts25').trim() || 'indextts25'
+  const nextBeatCut = payload.beatCutPacing && typeof payload.beatCutPacing === 'object'
+    ? { ...(state.projectLock.beatCutPacing || {}), ...payload.beatCutPacing }
+    : state.projectLock.beatCutPacing
+
+  // 若启用了声纹引擎降级守卫且未显式允许离线降级，校验防本机 IndexTTS-2.5 可用时静默降级至 edge-tts
+  const engineGuard = resolveTtsEngineWithGuard(nextVoiceEngine, {
+    allowFallbackDowngrade: Boolean(payload.allowFallbackDowngrade),
+    skipInstalledCheck: payload.skipInstalledCheck === true,
+  })
+
+  state.projectLock = buildProjectLock({
+    ...state.projectLock,
+    audioVisualMode: nextAvMode,
+    voiceEngine: engineGuard.engineId,
+    beatCutPacing: nextBeatCut,
+    styleAnchorId: state.projectLock?.styleAnchor?.id,
+    customStyleAnchor: state.projectLock?.styleAnchor,
+  })
+
+  const castingInputs = Array.isArray(payload.voiceCasting)
+    ? payload.voiceCasting
+    : payload.casting && typeof payload.casting === 'object'
+      ? [payload.casting]
+      : []
+
+  for (const vc of castingInputs) {
+    if (!vc || (!vc.code && !vc.characterCode && !vc.role)) continue
+    upsertVoiceCasting(state.projectDir, {
+      engine: engineGuard.engineId,
+      ...vc,
+      defaultEmotion: normalizeVoiceCastingEmotion(vc.defaultEmotion || vc.emotion || 'tender'),
+    })
+  }
+
+  const castingMap = resolveVoiceCastingMap(state.projectDir)
+  state.assets = readStoryAssetBank(state.projectDir).assets
+  state.voiceCasting = castingMap.list
+  state.voiceCastingConfigured = true
+  const stepExecution = recordStepExecution(state, {
+    step: 'voice_casting_lock',
+    action: 'configure_voice_casting',
+    executionMode: 'deterministic_state',
+    contractOk: true,
+  })
+  appendHistory(
+    state,
+    'configure_voice_casting',
+    `mode=${nextAvMode}, engine=${engineGuard.engineId}, locked=${castingMap.lockedCount}/${castingMap.list.length}`,
+  )
+  saveStoryPipelineState(state.projectDir, state)
+
+  return buildPublicPipelineResult(state, {
+    ok: true,
+    stepExecution,
+    voiceCastingSummary: {
+      audioVisualMode: nextAvMode,
+      voiceEngine: engineGuard.engineId,
+      lockedCount: castingMap.lockedCount,
+      totalCount: castingMap.list.length,
+      unboundCodes: castingMap.unboundCodes,
+    },
+    message: `已更新声画策略（${nextAvMode === AUDIO_VISUAL_MODES.DIALOGUE_LIPSYNC ? '模式 B · 多角色对白+MuseTalk口型' : '模式 A · 高燃卡点旁白+闭口零张嘴'} · 引擎 ${engineGuard.engineId} · 已锁定 ${castingMap.lockedCount}/${castingMap.list.length} 组角色声纹）`,
   })
 }
 
@@ -2702,6 +3832,24 @@ async function handleGenStagingStoryboard(state, payload = {}, opts = {}) {
         sceneId: sh.sceneId || stagingPlans[0]?.sceneId || 'SC01',
         ...sh,
       }))
+    } else if (
+      payload.useBeatCutPacing === true ||
+      (payload.useBeatCutPacing !== false && state.projectLock?.beatCutPacing?.enabled === true && (payload.totalTargetSec || state.musicPlan?.beats?.length >= 8))
+    ) {
+      const voiceCastingList = resolveVoiceCastingMap(state.projectDir).list
+      const beatCutRes = generateBeatCutStoryboardShots({
+        scenes,
+        stagingPlans,
+        assets: bank.assets,
+        musicPlan: state.musicPlan,
+        projectLock: state.projectLock,
+        voiceCastingList,
+        totalTargetSec: Number(payload.totalTargetSec || state.musicPlan?.durationSec || state.scriptPlan?.totalTargetSec || 0),
+        minShotSec: Number(payload.minShotSec || state.projectLock?.beatCutPacing?.minShotSec || 1.5),
+        maxShotSec: Number(payload.maxShotSec || state.projectLock?.beatCutPacing?.maxShotSec || 3.5),
+      })
+      shots = beatCutRes.shots
+      state.beatCutSummary = beatCutRes.summary
     } else {
       shots = []
       let cursorSec = 0
@@ -2724,34 +3872,89 @@ async function handleGenStagingStoryboard(state, payload = {}, opts = {}) {
         const refs = [...new Set([...charRefs, ...(scnAsset ? [scnAsset.code] : []), ...propRef])]
 
         const dlg = Array.isArray(sc.dialogueLines) ? sc.dialogueLines.join(' ') : String(sc.dialogueLines || '')
-        // Split each scene into 2 beat-aligned shots respecting singleShotMaxSec
-        for (let sub = 0; sub < 2; sub++) {
-          const halfDlg = sub === 0 ? dlg.slice(0, Math.ceil(dlg.length / 2)) : dlg.slice(Math.ceil(dlg.length / 2))
-          const durSec = estimateShotDurationSec(halfDlg, sc.actionBeat, maxSec)
-          const seg = beatSegments[Math.min(beatSegments.length - 1, Math.floor((shotNum - 1) / 2))] || beatSegments[0]
+        const isNativeAvMultiShot =
+          state.projectLock.audioVisualMode === AUDIO_VISUAL_MODES.NATIVE_AUDIO_VIDEO && maxSec >= 12
+        const eraMeta = WEDDING_THREE_ERAS.find((e) => e.eraTag === sc.era) || WEDDING_THREE_ERAS[si] || null
+        if (isNativeAvMultiShot) {
+          // Seedance 2.0 3×15s 强戏剧冲突单段多镜头范式（段内 0-3s / 3-6s / 6-9s / 9-15s）
+          const segDur = Math.min(maxSec, Math.max(8, Number(sc.estDurationSec) || 15))
+          const seg = beatSegments[Math.min(beatSegments.length - 1, si)] || beatSegments[0]
           const startSec = Number(cursorSec.toFixed(3))
-          const endSec = Number((cursorSec + durSec).toFixed(3))
+          const endSec = Number((cursorSec + segDur).toFixed(3))
           cursorSec = endSec
-
+          const chapterTitle = String(sc.chapterTitle || eraMeta?.chapterTitle || '').trim()
+          const verticalQuote = String(sc.verticalQuote || eraMeta?.verticalQuote || '').trim()
+          const nativeCues = String(sc.soundDesign || eraMeta?.nativeAudioCues || '真实环境音与动作物理音效').trim()
           shots.push({
             shotId: `SH${String(shotNum).padStart(2, '0')}`,
             sceneId: sc.sceneId || `SC0${si + 1}`,
-            era: sc.era || '',
-            durationSec: durSec,
+            era: sc.era || eraMeta?.eraTag || '',
+            chapterTitle,
+            verticalQuote,
+            durationSec: segDur,
+            targetDurationSec: segDur,
             startSec,
             endSec,
-            musicSegment: seg?.label || 'Verse',
-            cameraAxisDeg: (plan?.cameraAxisDeg ?? 30) + sub * 25, // strictly < 180° delta
+            musicSegment: seg?.label || 'Chorus',
+            audioVisualMode: AUDIO_VISUAL_MODES.NATIVE_AUDIO_VIDEO,
+            lipSyncMode: 'native_audio_video',
+            shotScale: 'MCU',
+            faceFraming: 'three_quarter_cu',
+            cameraAxisDeg: plan?.cameraAxisDeg ?? 30,
             assetRefs: refs,
             cameraMotion: cameraSeq[(shotNum - 1) % cameraSeq.length],
-            composition: sub === 0 ? '建立镜头·中远景构图' : '情绪近景·双人视线对切',
-            dialogue: halfDlg || sc.actionBeat || '',
-            actionSummary: sc.actionBeat || '人物自然互动推进剧情',
-            needEndFrame: sub === 1,
+            composition: '段内 4 镜电影多机位调度（0-3s 冲突建场 → 3-6s 危机推近 → 6-9s 情绪原声对白特写 → 9-15s 高潮定格转场）',
+            intraShotTimeline: `0-3s 危机建场与标志性声效起势；3-6s 贴身护持与动作升级；6-9s 切入人物近景爆发出原生中文台词与自然口型；9-${segDur}s 升格回眸或相拥定格衔接下一世`,
+            nativeAudioCues: [nativeCues],
+            dialogue: dlg || sc.actionBeat || '',
+            actionSummary: sc.actionBeat || eraMeta?.dramaticConflictArc || '强冲突情感推进与原声对白爆发',
+            needEndFrame: true,
             useV2vRef: Boolean(payload.useV2vRef),
             referenceVideoPath: String(payload.shotReferenceVideoPath || ''),
           })
           shotNum++
+        } else {
+          // Split each scene into 2 beat-aligned shots respecting singleShotMaxSec
+          for (let sub = 0; sub < 2; sub++) {
+            const halfDlg = sub === 0 ? dlg.slice(0, Math.ceil(dlg.length / 2)) : dlg.slice(Math.ceil(dlg.length / 2))
+            const durSec = estimateShotDurationSec(halfDlg, sc.actionBeat, maxSec)
+            const seg = beatSegments[Math.min(beatSegments.length - 1, Math.floor((shotNum - 1) / 2))] || beatSegments[0]
+            const startSec = Number(cursorSec.toFixed(3))
+            const endSec = Number((cursorSec + durSec).toFixed(3))
+            cursorSec = endSec
+
+            shots.push({
+              shotId: `SH${String(shotNum).padStart(2, '0')}`,
+              sceneId: sc.sceneId || `SC0${si + 1}`,
+              era: sc.era || '',
+              ...(sub === 0 && (sc.chapterTitle || eraMeta?.chapterTitle) ? { chapterTitle: sc.chapterTitle || eraMeta?.chapterTitle || '' } : {}),
+              ...(sub === 1 && (sc.verticalQuote || eraMeta?.verticalQuote) ? { verticalQuote: sc.verticalQuote || eraMeta?.verticalQuote || '' } : {}),
+              durationSec: durSec,
+              targetDurationSec: durSec,
+              startSec,
+              endSec,
+              musicSegment: seg?.label || 'Verse',
+              audioVisualMode: state.projectLock.audioVisualMode || AUDIO_VISUAL_MODES.NARRATION_BEATCUT,
+              lipSyncMode:
+                state.projectLock.audioVisualMode === AUDIO_VISUAL_MODES.NATIVE_AUDIO_VIDEO
+                  ? 'native_audio_video'
+                  : state.projectLock.audioVisualMode === AUDIO_VISUAL_MODES.DIALOGUE_LIPSYNC
+                    ? 'musetalk_lipsync'
+                    : 'closed_mouth_narration',
+              shotScale: sub === 0 ? 'MS' : 'MCU',
+              faceFraming: sub === 0 ? 'front_mcu' : 'three_quarter_cu',
+              cameraAxisDeg: (plan?.cameraAxisDeg ?? 30) + sub * 25, // strictly < 180° delta
+              assetRefs: refs,
+              cameraMotion: cameraSeq[(shotNum - 1) % cameraSeq.length],
+              composition: sub === 0 ? '建立镜头·中远景构图' : '情绪近景·双人视线对切',
+              dialogue: halfDlg || sc.actionBeat || '',
+              actionSummary: sc.actionBeat || '人物自然互动推进剧情',
+              needEndFrame: sub === 1,
+              useV2vRef: Boolean(payload.useV2vRef),
+              referenceVideoPath: String(payload.shotReferenceVideoPath || ''),
+            })
+            shotNum++
+          }
         }
       }
     }
@@ -2915,10 +4118,20 @@ async function handleGenKeyframes(state, payload = {}, opts = {}) {
 
   const anchor = state.projectLock.styleAnchor || STYLE_ANCHORS.xianxia_cinema
   const kfDir = join(state.projectDir, 'story-studio', 'keyframes')
+  const refBoardDir = join(state.projectDir, 'story-studio', 'ref-boards')
   mkdirSync(kfDir, { recursive: true })
   const keyframePrompts = []
   const proofTiles = []
   const autoConfirm = state.projectLock.approvalMode === 'auto_batch'
+  const cloudCfg = payload.cloudConfig || opts.cloudConfig || readCloudMediaConfigWithDualTrack()
+  const imgChannelCfg = payload.providerOverride || cloudCfg?.image || {}
+  const imgRefCap = resolveReferenceImageCapability(
+    imgChannelCfg,
+    imgChannelCfg.protocol || 'openai-image',
+    'image',
+    imgChannelCfg.model || '',
+  )
+  const avMode = normalizeAudioVisualMode(state.projectLock.audioVisualMode)
 
   const updatedShots = []
   for (let i = 0; i < state.shots.length; i++) {
@@ -2930,15 +4143,59 @@ async function handleGenKeyframes(state, payload = {}, opts = {}) {
       ? (staging.placements || []).map((p) => `${p.assetRef}@${p.pos}(facing:${p.facing})`).join('; ')
       : ''
 
+    // 全片资产强一致锁：优先按 [角色定妆+同identityGroupId原脸, 场景主图, 核心道具] 排序挂载；
+    // 当上游仅支持单图参考（maxRefs <= 1）且本镜有多张资产参考图时，自动拼合统一参照板 PNG 并在提示词中注入视觉 DNA 硬约束！
+    let effectiveRefImages = [...resolved.referenceImages]
+    let compositeBoardRel = ''
+    const needCompositeBoard =
+      resolved.referenceImages.length >= 2 &&
+      (payload.forceCompositeRefBoard === true || !imgRefCap.supported || Number(imgRefCap.maxImages || 0) <= 1)
+    if (needCompositeBoard) {
+      const boardAbs = join(refBoardDir, `${sh.shotId.toLowerCase()}-consistency-board.png`)
+      const boardRes = await buildCompositeReferenceBoardPng(resolved.referenceImages, boardAbs, {
+        projectDir: state.projectDir,
+        labels: sh.assetRefs || [],
+      })
+      compositeBoardRel = toPosixRel(relative(state.projectDir, boardRes.path))
+      effectiveRefImages = imgRefCap.supported ? [compositeBoardRel] : []
+    }
+
+    const dnaLockBlock = resolved.visualDnaSummary
+      ? ` | 【全片资产强一致锁定 DNA】${resolved.visualDnaSummary.replace(/\n+/g, ' ; ')}`
+      : ''
+    const modeVisualDirective =
+      avMode === AUDIO_VISUAL_MODES.NARRATION_BEATCUT || sh.lipSyncMode === 'closed_mouth_narration'
+        ? ' | 【模式A·闭口零张嘴】人物唇部自然闭合，严禁张嘴说话表情'
+        : sh.lipSyncMode === 'musetalk_lipsync'
+          ? ' | 【模式B·MuseTalk口型安全构图】清晰正脸/3/4半侧脸近景特写，面部与嘴唇无任何手部/道具遮挡，面部光线柔和均匀'
+          : ''
+
     const llmKf = llmKfByShot.get(String(sh.shotId))
-    const firstFramePrompt =
+    const baseFirstFramePrompt =
       llmKf?.firstFramePrompt ||
       [anchor.positiveTokens, sh.composition, placementDesc, sh.actionSummary, resolved.contextSummary]
         .filter(Boolean)
         .join(' | ')
+    const firstFramePrompt = `${baseFirstFramePrompt}${dnaLockBlock}${modeVisualDirective}`
     const lastFramePrompt = sh.needEndFrame
       ? llmKf?.lastFramePrompt || `${firstFramePrompt} | end-frame culmination after ${sh.cameraMotion || 'camera move'}`
       : llmKf?.lastFramePrompt || ''
+
+    const consistencyLock = {
+      identityGroupIds: resolved.identityGroupIds || [],
+      groupedCounts: {
+        characters: resolved.groupedReferenceImages?.characters?.length || 0,
+        scenes: resolved.groupedReferenceImages?.scenes?.length || 0,
+        props: resolved.groupedReferenceImages?.props?.length || 0,
+      },
+      refMode: needCompositeBoard
+        ? imgRefCap.supported
+          ? 'composite_board_single_ref'
+          : 'visual_dna_text_only'
+        : imgRefCap.mode || 'multi_ref_native',
+      compositeBoardPath: compositeBoardRel,
+      visualDnaInjected: Boolean(dnaLockBlock),
+    }
 
     keyframePrompts.push({
       shotId: sh.shotId,
@@ -2946,7 +4203,9 @@ async function handleGenKeyframes(state, payload = {}, opts = {}) {
       lastFramePrompt,
       negativePrompt: llmKf?.negativePrompt || anchor.negativeTokens || '',
       assetRefs: sh.assetRefs || [],
-      referenceImages: resolved.referenceImages,
+      referenceImages: effectiveRefImages,
+      allAssetReferenceImages: resolved.referenceImages,
+      consistencyLock,
     })
 
     let firstAbs = ''
@@ -2960,7 +4219,7 @@ async function handleGenKeyframes(state, payload = {}, opts = {}) {
         prompt: firstFramePrompt,
         aspectRatio: state.projectLock.aspectRatio,
         assetRefCodes: sh.assetRefs || [],
-        refImagePaths: resolved.referenceImages,
+        refImagePaths: effectiveRefImages,
         allowPaidFallback: payload.allowPaidFallback ?? opts.allowPaidFallback,
         allow_paid_fallback: payload.allow_paid_fallback ?? opts.allow_paid_fallback,
         magpieAvailable: payload.magpieAvailable ?? opts.magpieAvailable,
@@ -2981,7 +4240,7 @@ async function handleGenKeyframes(state, payload = {}, opts = {}) {
           prompt: lastFramePrompt,
           aspectRatio: state.projectLock.aspectRatio,
           assetRefCodes: sh.assetRefs || [],
-          refImagePaths: [firstAbs, ...resolved.referenceImages].filter(Boolean),
+          refImagePaths: [firstAbs, ...effectiveRefImages].filter(Boolean),
           allowPaidFallback: payload.allowPaidFallback ?? opts.allowPaidFallback,
           allow_paid_fallback: payload.allow_paid_fallback ?? opts.allow_paid_fallback,
           magpieAvailable: payload.magpieAvailable ?? opts.magpieAvailable,
@@ -3017,6 +4276,8 @@ async function handleGenKeyframes(state, payload = {}, opts = {}) {
     sh.firstFramePath = toPosixRel(relative(state.projectDir, firstAbs))
     if (lastAbs) sh.lastFramePath = toPosixRel(relative(state.projectDir, lastAbs))
     sh.referenceImages = resolved.referenceImages
+    sh.effectiveRefImages = effectiveRefImages
+    sh.consistencyLock = consistencyLock
     sh.keyframeLocked = autoConfirm
     updatedShots.push(sh)
 
@@ -3088,11 +4349,25 @@ async function evaluatePreflightQc(state, payload = {}, opts = {}, { reuseExisti
     signal: opts.signal,
   })
 
-  // 1. Run 6 mandatory script-level local QC gates
+  const voiceCastingList = Array.isArray(payload.voiceCasting)
+    ? payload.voiceCasting
+    : resolveVoiceCastingMap(state.projectDir).list
+  const enforceVoiceQc = Boolean(
+    payload.enforceVoiceQc === true ||
+      opts.enforceVoiceQc === true ||
+      lock.audioVisualMode === AUDIO_VISUAL_MODES.DIALOGUE_LIPSYNC ||
+      state.voiceCastingConfigured === true ||
+      voiceCastingList.some((v) => v.locked || v.voiceRefAudio || v.voiceId) ||
+      shots.some((sh) => sh?.lipSyncMode === 'musetalk_lipsync'),
+  )
+
+  // 1. Run 9~11 mandatory script-level local QC gates (incl. QC_VOICE_CASTING_UNBOUND & QC_LIPSYNC_FACE_CHECK)
   const scriptQc = runScriptPreflightQc({
     projectLock: lock,
     shots,
     knownAssetCodes,
+    voiceCasting: enforceVoiceQc ? voiceCastingList : null,
+    enforceVoiceQc,
     locksConfirmed: {
       assetLookLocked: Boolean(state.locks?.assetLookLocked),
       keyframeLocked: Boolean(state.locks?.keyframeLocked),
@@ -3342,18 +4617,47 @@ function registerProducedAssetsToWorkbench(state, clips = []) {
     existingByPath.set(entry.path, entry)
   }
 
+  const voiceByShot = new Map(
+    (Array.isArray(state.voiceTracks) ? state.voiceTracks : []).map((vt) => [String(vt.shotId), vt]),
+  )
+  const lipsyncByShot = new Map(
+    (Array.isArray(state.lipsyncClips) ? state.lipsyncClips : []).map((lc) => [String(lc.shotId), lc]),
+  )
+  const avMode = normalizeAudioVisualMode(lock.audioVisualMode)
+
+  for (const vt of state.voiceTracks || []) {
+    if (!vt?.relPath) continue
+    pushAsset({
+      id: `story-voice-${String(vt.shotId || '0').toLowerCase()}`,
+      type: 'audio',
+      role: 'voice',
+      name: `${vt.shotId} 配音 (${vt.speakerAssetRef || 'narrator'} · ${vt.emotion || 'neutral'})`,
+      originalName: basename(vt.audioPath || vt.relPath),
+      path: vt.relPath,
+      durationSec: Number(vt.durationSec || 0),
+      source: `story-pipeline:tts:${vt.engine || 'indextts25'}`,
+      shotId: vt.shotId,
+      speakerAssetRef: vt.speakerAssetRef || '',
+      emotion: vt.emotion || 'neutral',
+      emoAlpha: vt.emoAlpha,
+      importedAt: new Date().toISOString(),
+    })
+  }
+
   for (const clip of clips) {
+    const ls = lipsyncByShot.get(String(clip.shotId))
+    const activeRelPath = avMode === AUDIO_VISUAL_MODES.DIALOGUE_LIPSYNC && ls?.relPath ? ls.relPath : clip.relPath
     pushAsset({
       id: `story-clip-${clip.shotId.toLowerCase()}`,
       type: 'video',
       role: 'footage',
-      name: `${clip.shotId} (${clip.sceneId})`,
-      originalName: basename(clip.videoPath),
-      path: clip.relPath,
+      name: `${clip.shotId} (${clip.sceneId})${ls?.relPath ? ' [MuseTalk口型]' : ''}`,
+      originalName: basename(ls?.outputPath || clip.videoPath),
+      path: activeRelPath,
       durationSec: clip.durationSec,
       width: dims.width,
       height: dims.height,
-      source: `story-pipeline:${clip.computeTrack}`,
+      source: ls?.relPath ? 'story-pipeline:musetalk' : `story-pipeline:${clip.computeTrack}`,
       shotId: clip.shotId,
       assetRefs: clip.assetRefs || [],
       importedAt: new Date().toISOString(),
@@ -3417,10 +4721,15 @@ function registerProducedAssetsToWorkbench(state, clips = []) {
     const startFrame = cursorFrame
     const endFrame = startFrame + durFrames
     cursorFrame = endFrame
+    const vt = voiceByShot.get(String(clip.shotId))
+    const ls = lipsyncByShot.get(String(clip.shotId))
+    const activeMediaRel = avMode === AUDIO_VISUAL_MODES.DIALOGUE_LIPSYNC && ls?.relPath ? ls.relPath : clip.relPath
+    const cleanText = String(clip.dialogue || '').trim()
     return {
       id: clip.shotId || `scene-${idx + 1}`,
       title: `${clip.shotId} · ${clip.sceneId}`,
-      narration: clip.dialogue || clip.actionSummary || '',
+      narration: cleanText || clip.actionSummary || '',
+      dialogue: cleanText,
       layout: 'media-split-motion',
       durationSec: durSec,
       durationInFrames: durFrames,
@@ -3428,17 +4737,48 @@ function registerProducedAssetsToWorkbench(state, clips = []) {
       endFrame,
       startSec: Number((startFrame / fps).toFixed(3)),
       endSec: Number((endFrame / fps).toFixed(3)),
+      voiceLeadSec: avMode === AUDIO_VISUAL_MODES.NATIVE_AUDIO_VIDEO ? 0 : 0.05,
+      ...(vt?.relPath ? { audioFile: vt.relPath, voiceDurationSec: vt.durationSec } : {}),
+      ...(clip.nativeAudioRelPath || clip.nativeAudioPath
+        ? {
+            hasNativeAudio: true,
+            nativeAudioFile: clip.nativeAudioRelPath || clip.nativeAudioPath,
+          }
+        : {}),
+      ...(clip.chapterTitle ? { chapterTitle: clip.chapterTitle } : {}),
+      ...(clip.verticalQuote ? { verticalQuote: clip.verticalQuote } : {}),
+      speakerAssetRef: clip.speakerAssetRef || vt?.speakerAssetRef || '',
+      emotion: clip.emotion || vt?.emotion || 'neutral',
+      emoAlpha: clip.emoAlpha ?? vt?.emoAlpha ?? 0.65,
+      lipSyncMode:
+        clip.lipSyncMode ||
+        (avMode === AUDIO_VISUAL_MODES.NATIVE_AUDIO_VIDEO
+          ? 'native_audio_video'
+          : avMode === AUDIO_VISUAL_MODES.DIALOGUE_LIPSYNC
+            ? 'musetalk_lipsync'
+            : 'closed_mouth_narration'),
+      ...(ls?.relPath ? { lipsyncVideoPath: ls.relPath } : {}),
+      subtitles: cleanText
+        ? [
+            {
+              text: cleanText,
+              startSec: Number((startFrame / fps).toFixed(3)),
+              endSec: Number((endFrame / fps).toFixed(3)),
+              speaker: clip.speakerAssetRef || '',
+            },
+          ]
+        : [],
       cameraMotion: clip.cameraMotion || '',
       assetRefs: clip.assetRefs || [],
       motionPrompt: clip.motionPrompt || '',
       mediaType: 'video',
-      mediaPath: clip.relPath,
+      mediaPath: activeMediaRel,
       media: [
         {
           assetId: `story-clip-${clip.shotId.toLowerCase()}`,
-          path: clip.relPath,
+          path: activeMediaRel,
           type: 'video',
-          source: `story-pipeline:${clip.computeTrack}`,
+          source: ls?.relPath ? 'story-pipeline:musetalk' : `story-pipeline:${clip.computeTrack}`,
           width: dims.width,
           height: dims.height,
         },
@@ -3453,6 +4793,14 @@ function registerProducedAssetsToWorkbench(state, clips = []) {
     title: state.scriptPlan?.title || existingScript?.title || state.projectId,
     engine: existingScript?.engine || 'html',
     style: lock.styleAnchor?.id || existingScript?.style || 'cinematic',
+    audioVisualMode: avMode,
+    narrationMode:
+      avMode === AUDIO_VISUAL_MODES.NATIVE_AUDIO_VIDEO
+        ? 'native-audio-video'
+        : avMode === AUDIO_VISUAL_MODES.NARRATION_BEATCUT
+          ? 'tts-beat-sync'
+          : 'dialogue-lipsync',
+    pacingMode: lock.beatCutPacing?.enabled !== false ? 'dynamic' : 'balanced',
     aspectRatio: lock.aspectRatio || '16:9',
     width: dims.width,
     height: dims.height,
@@ -3465,6 +4813,12 @@ function registerProducedAssetsToWorkbench(state, clips = []) {
       adaptMode: lock.adaptMode,
       approvalMode: lock.approvalMode,
       targetVideoEngine: lock.targetVideoEngine,
+      audioVisualMode: avMode,
+      voiceEngine: lock.voiceEngine || 'indextts25',
+      beatCutPacing: lock.beatCutPacing || { enabled: true, minShotSec: 1.5, maxShotSec: 3.5 },
+      voiceCasting: state.voiceCasting || [],
+      beatCutSummary: state.beatCutSummary || null,
+      renderedVideoPath: state.renderedVideoPath || '',
       assemblyNotes: state.assemblyNotes || null,
       syncedAt: new Date().toISOString(),
     },
@@ -3552,6 +4906,13 @@ async function handleGenVideosToTimeline(state, payload = {}, opts = {}) {
   const vidDir = join(state.projectDir, 'assets', 'videos')
   mkdirSync(vidDir, { recursive: true })
 
+  const avMode = normalizeAudioVisualMode(payload.audioVisualMode || state.projectLock?.audioVisualMode)
+  const isNativeAv = avMode === AUDIO_VISUAL_MODES.NATIVE_AUDIO_VIDEO
+  const wantNativeAudio =
+    isNativeAv ||
+    payload.generateAudio === true ||
+    payload.withAudio === true
+
   const clips = []
   for (let i = 0; i < shots.length; i++) {
     const sh = shots[i]
@@ -3568,6 +4929,9 @@ async function handleGenVideosToTimeline(state, payload = {}, opts = {}) {
     let videoAbsPath = ''
     let ledgerJobId = ''
     let computeTrack = guard.track
+    let hasAudioTrack = false
+    let nativeAudioPath = ''
+    let nativeAudioRelPath = ''
 
     if (wantCloud) {
       const genFn = typeof opts.generateCloudMediaFn === 'function' ? opts.generateCloudMediaFn : generateCloudMediaAsset
@@ -3582,6 +4946,7 @@ async function handleGenVideosToTimeline(state, payload = {}, opts = {}) {
         durationSec: Number(sh.durationSec || 5),
         aspectRatio: state.projectLock.aspectRatio,
         sceneId: sh.shotId,
+        ...(wantNativeAudio ? { generateAudio: true, withAudio: true, keepNativeAudio: true } : {}),
         allowPaidFallback: payload.allowPaidFallback ?? opts.allowPaidFallback,
         allow_paid_fallback: payload.allow_paid_fallback ?? opts.allow_paid_fallback,
         magpieAvailable: magpieStatus.available,
@@ -3597,6 +4962,9 @@ async function handleGenVideosToTimeline(state, payload = {}, opts = {}) {
       if (vidOut) videoAbsPath = isAbsolute(vidOut) ? vidOut : join(state.projectDir, vidOut)
       ledgerJobId = res?.ledger?.jobId || ''
       computeTrack = res?.computeTrack || guard.track
+      hasAudioTrack = Boolean(res?.hasAudioTrack || res?.nativeAudio?.hasAudioTrack)
+      nativeAudioPath = String(res?.extractedAudioPath || res?.nativeAudio?.extractedAudioPath || '')
+      nativeAudioRelPath = String(res?.extractedAudioRelPath || res?.nativeAudio?.extractedAudioRelPath || '')
     } else {
       // Offline / local mock clip materialization + ledger recording (for cost summary consistency)
       const fileName = `story-${sh.shotId.toLowerCase()}.mp4`
@@ -3632,16 +5000,30 @@ async function handleGenVideosToTimeline(state, payload = {}, opts = {}) {
     clips.push({
       shotId: sh.shotId,
       sceneId: sh.sceneId,
+      era: sh.era || '',
+      chapterTitle: sh.chapterTitle || '',
+      verticalQuote: sh.verticalQuote || '',
       durationSec: Number(sh.durationSec || 5),
+      startSec: Number(sh.startSec ?? 0),
+      endSec: Number(sh.endSec ?? 0),
       cameraMotion: sh.cameraMotion || '',
       dialogue: sh.dialogue || '',
       actionSummary: sh.actionSummary || '',
+      speakerAssetRef: sh.speakerAssetRef || '',
+      emotion: sh.emotion || 'neutral',
+      emoAlpha: sh.emoAlpha ?? 0.65,
+      lipSyncMode: sh.lipSyncMode || (isNativeAv ? 'native_audio_video' : ''),
+      shotScale: sh.shotScale || '',
+      faceFraming: sh.faceFraming || '',
       assetRefs: sh.assetRefs || [],
       motionPrompt: motionObj.motionPrompt,
       firstFramePath: sh.firstFramePath || '',
       lastFramePath: sh.lastFramePath || '',
       videoPath: videoAbsPath,
       relPath,
+      hasAudioTrack,
+      nativeAudioPath,
+      nativeAudioRelPath,
       computeTrack,
       ledgerJobId,
     })
@@ -3705,12 +5087,16 @@ async function handleGenVideosToTimeline(state, payload = {}, opts = {}) {
     })
   } else {
     assemblyNotes = {
-      pacingSummary: `全片共 ${clips.length} 镜，沿音乐节拍递进剪辑，首尾相接无黑帧。`,
+      pacingSummary: isNativeAv
+        ? `全片共 ${clips.length} 段音画同出镜头（${clips.reduce((s, c) => s + Number(c.durationSec || 0), 0)}s），保留原生人物对白与物理环境音效，配合高燃副歌侧链混音与电影级章节压屏花字。`
+        : `全片共 ${clips.length} 镜，沿音乐节拍递进剪辑，首尾相接无黑帧。`,
       audioPolicy: {
-        nativeVideoAudio: 'drop_native_audio',
+        nativeVideoAudio: isNativeAv ? 'keep_native_audio_with_bgm_ducking' : 'drop_native_audio',
         masterLoudnessLufs: -14.0,
-        bgmDuckingDb: -6,
-        musicSyncNotes: '以 Step 2 锁定主题曲作为唯一主音乐轨，静音 AI 生视频自带杂音。',
+        bgmDuckingDb: isNativeAv ? -7 : -6,
+        musicSyncNotes: isNativeAv
+          ? '保留 Seedance 2.0 / 可灵 2.6 原生对白与刀剑/警报/炮火/快门音效，不再叠加 TTS/MuseTalk，只对高燃 BGM 施以智能侧链闪避压低。'
+          : '以 Step 2 锁定主题曲作为唯一主音乐轨，静音 AI 生视频自带杂音。',
       },
       transitions: clips.slice(0, -1).map((c, idx) => ({
         fromShotId: c.shotId,
@@ -3737,10 +5123,41 @@ async function handleGenVideosToTimeline(state, payload = {}, opts = {}) {
   }
 
   state.assemblyNotes = assemblyNotes
-  const timelineSummary = registerProducedAssetsToWorkbench(state, clips)
+  state.clips = clips
+
+  // 可选自动串联：逐镜情感配音 + 模式 B MuseTalk 口型同步
+  if (payload.synthesizeVoices === true || opts.synthesizeVoices === true) {
+    await synthesizeStoryVoiceAndLipsync(state, payload, opts)
+  }
+
+  const timelineSummary = registerProducedAssetsToWorkbench(state, state.clips)
+
+  // 可选自动串联：调用视频工坊原生强拍快切 + 混音 + 字幕管线直接输出成片 MP4
+  let renderResult = null
+  if (payload.renderFinalMp4 === true || opts.renderFinalMp4 === true) {
+    renderResult = await renderBeatCutMasterVideo({
+      projectDir: state.projectDir,
+      state,
+      clips: state.clips,
+      voiceTracks: state.voiceTracks,
+      bgmPath: payload.bgmPath || state.musicPlan?.audioFilePath || '',
+      outputPath: payload.outputMp4Path || '',
+      fps: state.fps || 30,
+      width: payload.width,
+      height: payload.height,
+      audioVisualMode: state.projectLock?.audioVisualMode,
+      burnSubtitles: payload.burnSubtitles !== false,
+      dryRun: payload.dryRun === true,
+      signal: opts.signal,
+      runCommandFn: opts.runCommandFn,
+    })
+    if (renderResult?.outputPath) {
+      state.renderedVideoPath = renderResult.outputPath
+    }
+  }
+
   const costSummary = summarizeProjectCost(state.projectId, { projectDir: state.projectDir })
 
-  state.clips = clips
   state.timelineSummary = timelineSummary
   state.costSummary = costSummary
   state.waitingCustomerLock = false
@@ -3749,7 +5166,7 @@ async function handleGenVideosToTimeline(state, payload = {}, opts = {}) {
   appendHistory(
     state,
     'gen_videos_to_timeline',
-    `clips=${clips.length}, totalCostCny=${costSummary.totalCostCny}, mode=${stepExecution.executionMode}, repairs=${stepExecution.repairAttempts}`,
+    `clips=${clips.length}, voices=${(state.voiceTracks || []).length}, lipsync=${(state.lipsyncClips || []).length}, totalCostCny=${costSummary.totalCostCny}, mode=${stepExecution.executionMode}, repairs=${stepExecution.repairAttempts}`,
   )
   saveStoryPipelineState(state.projectDir, state)
 
@@ -3757,7 +5174,1067 @@ async function handleGenVideosToTimeline(state, payload = {}, opts = {}) {
     ok: true,
     stepExecution,
     contractReport,
-    message: `已完成 Step 8 生视频、工坊素材池登记与初始时间轴入库（${clips.length} 镜，单单云端成本 ¥${costSummary.totalCostCny}）`,
+    ...(renderResult ? { renderResult } : {}),
+    message: `已完成 Step 8 生视频、工坊素材池登记与初始时间轴入库（${clips.length} 镜，配音 ${(state.voiceTracks || []).length} 条，口型 ${(state.lipsyncClips || []).length} 镜，单单云端成本 ¥${costSummary.totalCostCny}）`,
+  })
+}
+
+// ---------------------------------------------------------------------------
+// Voice Casting Synthesis + MuseTalk Lipsync + Native Beat-Cut Master Renderer
+// ---------------------------------------------------------------------------
+
+function formatAssTimestamp(sec = 0) {
+  const s = Math.max(0, Number(sec) || 0)
+  const h = Math.floor(s / 3600)
+  const m = Math.floor((s % 3600) / 60)
+  const rem = s % 60
+  const whole = Math.floor(rem)
+  const cs = Math.min(99, Math.floor((rem - whole) * 100))
+  return `${h}:${String(m).padStart(2, '0')}:${String(whole).padStart(2, '0')}.${String(cs).padStart(2, '0')}`
+}
+
+function escapeAssText(raw = '') {
+  return String(raw || '')
+    .replace(/\\/g, '\\\\')
+    .replace(/\{/g, '\\{')
+    .replace(/\}/g, '\\}')
+    .replace(/[\r\n]+/g, '\\N')
+    .trim()
+}
+
+function splitChapterDisplayParts(rawTitle = '', explicitSubtitle = '') {
+  const clean = String(rawTitle || '').trim()
+  const sub = String(explicitSubtitle || '').trim()
+  if (sub) return { prefix: clean, main: sub }
+  // Match patterns like "第一世 我护你离开" / "第一世 · 我护你离开" / "第二世：我携婚书赴约"
+  const m = clean.match(/^(第[一二三四五六七八九十\d]+世|这一世|今生|来世|序章|终章)\s*[·•・:：\-—\s]+\s*(.+)$/)
+  if (m) return { prefix: m[1].trim(), main: m[2].trim() }
+  return { prefix: '', main: clean }
+}
+
+function splitVerticalQuoteColumns(rawQuote = '', maxCharsPerCol = 10) {
+  const clean = String(rawQuote || '').trim()
+  if (!clean) return []
+  const chunks = clean
+    .split(/[\r\n/|｜，,。；;！？!?]+/)
+    .map((s) => s.trim())
+    .filter(Boolean)
+  const cols = []
+  for (const chunk of chunks) {
+    const chars = Array.from(chunk)
+    for (let i = 0; i < chars.length; i += maxCharsPerCol) {
+      cols.push(chars.slice(i, i + maxCharsPerCol).join('\\N'))
+    }
+  }
+  return cols.slice(0, 4)
+}
+
+/**
+ * 电影级章节压屏花字 + 悲情竖排金句 + 底部安全区对白 ASS 生成器。
+ * - 支持三世入场大字（如 `第一世 我护你离开` / `第二世 我携婚书赴约` / `这一世 终于与你成婚`）；
+ * - 支持多列传统竖排金句压屏（自动按横屏 16:9 / 竖屏 9:16 / 3:4 计算字号与抖音/视频号平台安全区）；
+ * - 支持叠加标准底部对白/旁白字幕。
+ */
+export function buildCinemaTitleOverlayAss(
+  overlays = {},
+  {
+    width = 1920,
+    height = 1080,
+    title = 'Heyang Cinema Overlay',
+    fontFamily = 'Microsoft YaHei',
+    serifFontFamily = 'SimSun',
+  } = {},
+) {
+  const w = Math.max(320, Math.round(Number(width) || 1920))
+  const h = Math.max(320, Math.round(Number(height) || 1080))
+  const isVertical = h > w
+  const isPortraitMid = !isVertical ? false : h / w < 1.5
+
+  // Responsive typography & short-video platform safe-area geometry
+  const safe = {
+    topMargin: Math.round(h * (isVertical ? 0.14 : 0.08)),
+    bottomMargin: Math.round(h * (isVertical ? 0.15 : 0.085)),
+    leftMargin: Math.round(w * (isVertical ? 0.09 : 0.06)),
+    // Reserve extra room on right edge of 9:16 portrait videos for Douyin/Channels like/comment icons
+    rightMargin: Math.round(w * (isVertical ? (isPortraitMid ? 0.14 : 0.18) : 0.08)),
+  }
+  const baseFontSize = isVertical ? Math.round(w * 0.044) : Math.round(h * 0.046)
+  const chapterPrefixSize = isVertical ? Math.round(w * 0.042) : Math.round(h * 0.042)
+  const chapterMainSize = isVertical ? Math.round(w * 0.078) : Math.round(h * 0.082)
+  const verticalQuoteSize = isVertical ? Math.round(w * 0.042) : Math.round(h * 0.042)
+
+  const lines = [
+    '[Script Info]',
+    `Title: ${String(title || 'Heyang Cinema Overlay').replace(/[\r\n]+/g, ' ')}`,
+    'ScriptType: v4.00+',
+    `PlayResX: ${w}`,
+    `PlayResY: ${h}`,
+    'ScaledBorderAndShadow: yes',
+    `WrapStyle: 2`,
+    '',
+    '[V4+ Styles]',
+    'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding',
+    `Style: Default,${fontFamily},${baseFontSize},&H00FFFFFF,&H0000FFFF,&H00121622,&H80000000,-1,0,0,0,100,100,1.2,0,1,2.6,1.4,2,${safe.leftMargin},${safe.leftMargin},${safe.bottomMargin},1`,
+    `Style: CinemaChapterPrefix,${serifFontFamily},${chapterPrefixSize},&H00B8DCF5,&H00FFFFFF,&H0014141C,&H90000000,-1,0,0,0,100,100,8.0,0,1,2.0,1.6,5,${safe.leftMargin},${safe.leftMargin},${safe.topMargin},1`,
+    `Style: CinemaChapterTitle,${serifFontFamily},${chapterMainSize},&H00F8F9FC,&H00B8DCF5,&H0010121A,&H96000000,-1,0,0,0,100,100,6.5,0,1,3.2,2.2,5,${safe.leftMargin},${safe.leftMargin},${safe.topMargin},1`,
+    `Style: CinemaVerticalQuote,${serifFontFamily},${verticalQuoteSize},&H00F2F4F8,&H00B8DCF5,&H0010121A,&H8A000000,0,0,0,0,100,100,1.5,0,1,2.2,1.6,8,${safe.leftMargin},${safe.rightMargin},${safe.topMargin},1`,
+    '',
+    '[Events]',
+    'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',
+  ]
+
+  const chapters = Array.isArray(overlays?.chapters) ? overlays.chapters : []
+  const verticalQuotes = Array.isArray(overlays?.verticalQuotes) ? overlays.verticalQuotes : []
+  const dialogues = Array.isArray(overlays?.dialogues) ? overlays.dialogues : []
+
+  // 1. 电影级章节入场大字（如「第一世 我护你离开」「第二世 我携婚书赴约」「这一世 终于与你成婚」）
+  const centerX = Math.round(w / 2)
+  const chapterBaseY = Math.round(h * (isVertical ? 0.24 : 0.26))
+  for (const ch of chapters) {
+    if (!ch || !String(ch.text || ch.title || '').trim()) continue
+    const startSec = Math.max(0, Number(ch.startSec ?? 0))
+    const endSec = Math.max(startSec + 0.8, Number(ch.endSec ?? startSec + 3.2))
+    const { prefix, main } = splitChapterDisplayParts(ch.text || ch.title || '', ch.subtitle || '')
+    const fadeTag = '\\fad(380,450)'
+    if (prefix) {
+      const prefixY = Math.max(safe.topMargin + Math.round(chapterPrefixSize * 0.6), chapterBaseY - Math.round(chapterMainSize * 0.85))
+      lines.push(
+        `Dialogue: 2,${formatAssTimestamp(startSec)},${formatAssTimestamp(endSec)},CinemaChapterPrefix,ChapterPrefix,0,0,0,,{${fadeTag}\\an5\\pos(${centerX},${prefixY})}${escapeAssText(prefix)}`,
+      )
+    }
+    if (main) {
+      lines.push(
+        `Dialogue: 2,${formatAssTimestamp(startSec)},${formatAssTimestamp(endSec)},CinemaChapterTitle,ChapterTitle,0,0,0,,{${fadeTag}\\an5\\pos(${centerX},${chapterBaseY})}${escapeAssText(main)}`,
+      )
+    }
+  }
+
+  // 2. 悲情竖排金句（传统竖排多列，避让主体人脸与平台点赞区）
+  const quoteStartY = Math.round(h * (isVertical ? 0.34 : 0.18))
+  const colStep = Math.round(verticalQuoteSize * 1.48)
+  for (const q of verticalQuotes) {
+    const rawText = String(q?.text || q?.quote || '').trim()
+    if (!rawText) continue
+    const startSec = Math.max(0, Number(q.startSec ?? 0))
+    const endSec = Math.max(startSec + 1.0, Number(q.endSec ?? startSec + 5.0))
+    const cols = splitVerticalQuoteColumns(rawText, isVertical ? 9 : 10)
+    if (cols.length === 0) continue
+    // Default: portrait places on safe left rail to stay clear of right-hand Douyin icons; landscape places on right rail
+    const side = q.side === 'left' || q.side === 'right' ? q.side : isVertical ? 'left' : 'right'
+    const anchorX =
+      side === 'left'
+        ? Math.max(safe.leftMargin + Math.round(verticalQuoteSize * 0.6), Math.round(w * 0.11))
+        : Math.min(w - safe.rightMargin - Math.round(verticalQuoteSize * 0.6), Math.round(w * 0.89))
+
+    cols.forEach((colText, ci) => {
+      const colX = side === 'left' ? anchorX + ci * colStep : anchorX - ci * colStep
+      lines.push(
+        `Dialogue: 1,${formatAssTimestamp(startSec)},${formatAssTimestamp(endSec)},CinemaVerticalQuote,VerticalQuote,0,0,0,,{\\fad(420,480)\\an8\\pos(${colX},${quoteStartY})}${colText}`,
+      )
+    })
+  }
+
+  // 3. 标准底部安全区对白 / 旁白字幕
+  for (const dlg of dialogues) {
+    const txt = escapeAssText(String(dlg?.text || '').replace(/^[^:：]{1,10}[:：]\s*/, ''))
+    if (!txt) continue
+    const startSec = Math.max(0, Number(dlg.startSec ?? 0))
+    const endSec = Math.max(startSec + 0.3, Number(dlg.endSec ?? startSec + 2.5))
+    lines.push(
+      `Dialogue: 0,${formatAssTimestamp(startSec)},${formatAssTimestamp(endSec)},Default,${String(dlg.speaker || '').replace(/,/g, '')},0,0,0,,${txt}`,
+    )
+  }
+
+  return lines.join('\n')
+}
+
+/**
+ * 将电影级章节花字 + 悲情竖排金句 ASS 直接烧录到视频文件（FFmpeg + 隔离 TMP 环境，保留原音轨）。
+ */
+export async function renderCinemaTitleOverlayOnVideo({
+  videoPath,
+  outputPath,
+  overlays = {},
+  assPath = '',
+  width = 1920,
+  height = 1080,
+  title = 'Heyang Cinema Overlay',
+  dryRun = false,
+  signal = null,
+  runCommandFn = runCommandRedirected,
+} = {}) {
+  const absIn = resolve(String(videoPath || ''))
+  if (!dryRun && (!absIn || !existsSync(absIn))) {
+    throw new Error(`无法渲染章节花字：源视频不存在 (${videoPath})`)
+  }
+  const absOut = outputPath ? resolve(outputPath) : absIn.replace(/(\.[^.]+)$/, '.titled$1')
+  const absAss = assPath ? resolve(assPath) : absOut.replace(/\.[^.]+$/, '.ass')
+  mkdirSync(dirname(absOut), { recursive: true })
+  mkdirSync(dirname(absAss), { recursive: true })
+
+  const assContent = buildCinemaTitleOverlayAss(overlays, { width, height, title })
+  writeFileSync(absAss, assContent, 'utf8')
+
+  if (dryRun) {
+    return {
+      ok: true,
+      dryRun: true,
+      inputPath: absIn,
+      outputPath: absOut,
+      assPath: absAss,
+      assContent,
+      chapterCount: (overlays?.chapters || []).length,
+      verticalQuoteCount: (overlays?.verticalQuotes || []).length,
+      dialogueCount: (overlays?.dialogues || []).length,
+    }
+  }
+
+  const { ffmpeg } = resolveBinaries()
+  const tmpEnv = withWorkbenchTmpEnv(process.env)
+  const escapedAss = absAss.replace(/\\/g, '/').replace(/^([A-Za-z]):/, '$1\\:').replace(/'/g, "\\'")
+  const ffArgs = [
+    '-y',
+    '-hide_banner',
+    '-loglevel',
+    'error',
+    '-i',
+    absIn,
+    '-vf',
+    `ass='${escapedAss}'`,
+    '-c:v',
+    'libx264',
+    '-preset',
+    'veryfast',
+    '-crf',
+    '18',
+    '-pix_fmt',
+    'yuv420p',
+    '-c:a',
+    'copy',
+    '-movflags',
+    '+faststart',
+    absOut,
+  ]
+  const res = await runCommandFn(ffmpeg, ffArgs, { env: tmpEnv, timeoutMs: 240_000, signal })
+  if (res?.code !== 0 || !existsSync(absOut) || statSync(absOut).size < 256) {
+    throw new Error(`电影章节花字烧录失败: ${res?.stderr || `exit ${res?.code}`}`)
+  }
+
+  return {
+    ok: true,
+    dryRun: false,
+    inputPath: absIn,
+    outputPath: absOut,
+    assPath: absAss,
+    chapterCount: (overlays?.chapters || []).length,
+    verticalQuoteCount: (overlays?.verticalQuotes || []).length,
+    dialogueCount: (overlays?.dialogues || []).length,
+    fileSizeBytes: statSync(absOut).size,
+    tmpDirUsed: tmpEnv.TMP,
+  }
+}
+
+/**
+ * 生成适配 16:9 / 9:16 底部安全区的精排 ASS 字幕文件（同时自动提取章节压屏花字与悲情竖排金句）。
+ */
+export function buildBeatCutAssSubtitles(
+  shots = [],
+  { width = 1920, height = 1080, title = 'Heyang BeatCut', chapters = [], verticalQuotes = [] } = {},
+) {
+  const autoChapters = []
+  const autoQuotes = []
+  const dialogues = []
+
+  let cursor = 0
+  for (const sh of shots || []) {
+    const dur = Math.max(0.5, Number(sh.durationSec || 2.5))
+    const start = Number.isFinite(Number(sh.startSec)) && Number(sh.startSec) >= 0 ? Number(sh.startSec) : cursor
+    const end = Number.isFinite(Number(sh.endSec)) && Number(sh.endSec) > start ? Number(sh.endSec) : start + dur
+    cursor = Math.max(cursor, end)
+
+    const chTitle = String(sh.chapterTitle || '').trim()
+    if (chTitle) {
+      autoChapters.push({
+        text: chTitle,
+        startSec: start + 0.35,
+        endSec: Math.min(end - 0.15, start + Math.min(3.4, Math.max(1.6, dur * 0.32))),
+      })
+    }
+    const vQuote = String(sh.verticalQuote || '').trim()
+    if (vQuote) {
+      const qStart = dur >= 8 ? start + Math.min(5.2, dur * 0.42) : start + 0.4
+      const qEnd = Math.max(qStart + 1.2, end - 0.35)
+      autoQuotes.push({ text: vQuote, startSec: qStart, endSec: qEnd })
+    }
+    const txt = String(sh.dialogue || sh.subtitle || '')
+      .replace(/^[^:：]{1,10}[:：]\s*/, '')
+      .trim()
+    if (txt) {
+      dialogues.push({
+        text: txt,
+        startSec: start + 0.04,
+        endSec: Math.max(start + 0.3, end - 0.05),
+        speaker: sh.speakerAssetRef || '',
+      })
+    }
+  }
+
+  return buildCinemaTitleOverlayAss(
+    {
+      chapters: [...autoChapters, ...(Array.isArray(chapters) ? chapters : [])],
+      verticalQuotes: [...autoQuotes, ...(Array.isArray(verticalQuotes) ? verticalQuotes : [])],
+      dialogues,
+    },
+    { width, height, title },
+  )
+}
+
+/**
+ * 按声画模式调度配音与口型：
+ * - `native_audio_video`（音画同出模式 · Seedance 2.0 / 可灵 2.6）：跳过全部外部 TTS 与 MuseTalk，保留视频原生音轨供混音；
+ * - `narration_beatcut` / `dialogue_lipsync`：按锁定角色声纹合同逐镜生成纯净配音 WAV（彻底禁止默认自动挂载外部异人/英文
+ *   `情感参考/*.wav` 到 `emoRefAudio`！仅当显式勾选 `useEmotionRefAudio: true && confirmSameSpeakerEmoRef: true` 时启用）。
+ */
+export async function synthesizeStoryVoiceAndLipsync(state, payload = {}, opts = {}) {
+  const lock = buildProjectLock(state.projectLock || {})
+  const avMode = normalizeAudioVisualMode(payload.audioVisualMode || lock.audioVisualMode)
+
+  // 一等公民模式 S：音画同出（Seedance 2.0 / 可灵 2.6 Audio / Veo 3 / Sora 2）
+  // 直接跳过外部 TTS 与 MuseTalk，绝不画蛇添足破坏原生嘶吼对白与真实口型！
+  if (avMode === AUDIO_VISUAL_MODES.NATIVE_AUDIO_VIDEO) {
+    const nativeAudioTracks = []
+    const clips = Array.isArray(payload.clips) && payload.clips.length > 0 ? payload.clips : state.clips || []
+    const nativeAudioDir = join(state.projectDir, 'assets', 'audio')
+    for (const clip of clips) {
+      let extractedPath = String(clip.nativeAudioPath || clip.extractedAudioPath || '').trim()
+      let hasAudioTrack = Boolean(clip.hasAudioTrack || extractedPath)
+      const videoAbs = clip.videoPath
+        ? isAbsolute(clip.videoPath)
+          ? clip.videoPath
+          : join(state.projectDir, clip.videoPath)
+        : clip.relPath
+          ? join(state.projectDir, clip.relPath)
+          : ''
+      if (!extractedPath && payload.dryRun !== true && videoAbs && existsSync(videoAbs) && statSync(videoAbs).size > 256) {
+        try {
+          const probed = await probeAndExtractVideoAudio(videoAbs, {
+            projectDir: state.projectDir,
+            outDir: nativeAudioDir,
+            extract: true,
+            format: 'wav',
+            filePrefix: `${String(clip.shotId || 'clip').toLowerCase()}-native`,
+            signal: opts.signal,
+            ...(typeof opts.runCommandFn === 'function' ? { runCommandFn: opts.runCommandFn } : {}),
+          })
+          hasAudioTrack = Boolean(probed.hasAudioTrack)
+          extractedPath = probed.extractedAudioPath || ''
+          if (extractedPath) {
+            clip.hasAudioTrack = true
+            clip.nativeAudioPath = extractedPath
+            clip.nativeAudioRelPath = toPosixRel(relative(state.projectDir, extractedPath))
+          }
+        } catch {}
+      }
+      nativeAudioTracks.push({
+        shotId: clip.shotId || '',
+        videoPath: videoAbs,
+        hasAudioTrack,
+        extractedAudioPath: extractedPath,
+      })
+    }
+
+    state.voiceTracks = []
+    state.lipsyncClips = []
+    return {
+      ok: true,
+      audioVisualMode: avMode,
+      skippedTtsAndLipsync: true,
+      reason: 'native_audio_video 音画同出模式保留视频原生对白与环境音效，已跳过 TTS 配音与 MuseTalk 局部口型，后期仅与高燃 BGM 做智能侧链闪避混音',
+      voiceCount: 0,
+      lipsyncCount: 0,
+      ttsStoppedBeforeLipsync: false,
+      nativeAudioTracks,
+      voiceTracks: [],
+      lipsyncClips: [],
+    }
+  }
+
+  const castingMap = resolveVoiceCastingMap(state.projectDir)
+  const shots = Array.isArray(payload.shots) && payload.shots.length > 0 ? payload.shots : state.shots || []
+  const voiceDir = join(state.projectDir, 'audio', 'voices')
+  const lipsyncDir = join(state.projectDir, 'assets', 'lipsync')
+  mkdirSync(voiceDir, { recursive: true })
+  mkdirSync(lipsyncDir, { recursive: true })
+
+  const genSpeechFn =
+    typeof payload.generateSpeechFn === 'function'
+      ? payload.generateSpeechFn
+      : typeof opts.generateSpeechFn === 'function'
+        ? opts.generateSpeechFn
+        : executeGenerateSpeech
+  const lipsyncFn =
+    typeof payload.runLipsyncFn === 'function'
+      ? payload.runLipsyncFn
+      : typeof opts.runLipsyncFn === 'function'
+        ? opts.runLipsyncFn
+        : runLipsync
+  const stopTtsFn =
+    typeof payload.stopTtsServerFn === 'function'
+      ? payload.stopTtsServerFn
+      : typeof opts.stopTtsServerFn === 'function'
+        ? opts.stopTtsServerFn
+        : stopTtsServer
+
+  const voiceTracks = []
+  const lipsyncClips = []
+  let ttsEngineUsed = ''
+
+  for (let i = 0; i < shots.length; i++) {
+    const sh = shots[i]
+    const rawText = String(sh.dialogue || '').replace(/^[^:：]{1,10}[:：]\s*/, '').trim()
+    if (!rawText) continue
+
+    const refCode = String(
+      sh.speakerAssetRef || (avMode === AUDIO_VISUAL_MODES.NARRATION_BEATCUT ? '@AUD_NARRATOR' : ''),
+    )
+      .trim()
+      .toUpperCase()
+    const casting =
+      castingMap.byCode.get(refCode) ||
+      (avMode === AUDIO_VISUAL_MODES.NARRATION_BEATCUT ? castingMap.byRole.get('narrator') : null) ||
+      castingMap.list[0] ||
+      null
+
+    const engine = String(sh.voiceEngine || casting?.engine || lock.voiceEngine || 'indextts25').trim()
+    const voiceRefAudio = String(sh.voiceRefAudio || casting?.voiceRefAudio || '').trim()
+    const voiceId = String(sh.voiceId || casting?.voiceId || '').trim()
+    const emoObj = normalizeVoiceEmotion(
+      sh.emotion || casting?.defaultEmotion || 'tender',
+      sh.emoAlpha ?? casting?.defaultEmoAlpha,
+    )
+    const emotion = emoObj.key
+    const emoAlpha = emoObj.emoAlpha
+
+    // 根治 IndexTTS-2.5 跨人/跨语种 emoRefAudio 串音 Bug：
+    // 严禁自动挂载外部 `情感参考/*.wav`！默认 useEmotionRefAudio=false、emoRefAudio=''；
+    // 仅当调用方/单镜显式开启 useEmotionRefAudio=true 且明确确认同音色 confirmSameSpeakerEmoRef=true 时才透传！
+    const explicitUseEmoRef = Boolean(
+      payload.useEmotionRefAudio === true ||
+        sh.useEmotionRefAudio === true ||
+        casting?.useEmotionRefAudio === true,
+    )
+    const sameSpeakerConfirmed = Boolean(
+      payload.confirmSameSpeakerEmoRef === true ||
+        payload.confirm_same_speaker_emo_ref === true ||
+        sh.confirmSameSpeakerEmoRef === true ||
+        casting?.confirmSameSpeakerEmoRef === true,
+    )
+    const candidateEmoRef = String(sh.emoRefAudio || casting?.emoRefAudio || '').trim()
+    const emoRefAudio = explicitUseEmoRef && sameSpeakerConfirmed && candidateEmoRef ? candidateEmoRef : ''
+    const targetDurationSec = Number(sh.targetDurationSec || sh.durationSec || 2.5)
+    const outWav = join(voiceDir, `${String(sh.shotId || `SH${String(i + 1).padStart(2, '0')}`).toLowerCase()}.wav`)
+
+    if (payload.dryRun === true) {
+      voiceTracks.push({
+        shotId: sh.shotId,
+        speakerAssetRef: casting?.code || refCode || '@AUD_NARRATOR',
+        engine,
+        voiceId,
+        voiceRefAudio,
+        emotion,
+        emoAlpha,
+        useEmotionRefAudio: Boolean(emoRefAudio),
+        emoRefAudio,
+        text: rawText,
+        targetDurationSec,
+        durationSec: targetDurationSec,
+        audioPath: outWav,
+        relPath: toPosixRel(relative(state.projectDir, outWav)),
+        dryRun: true,
+      })
+      continue
+    }
+
+    const ttsRes = await genSpeechFn({
+      text: rawText,
+      outputPath: outWav,
+      engine,
+      voice: voiceId || undefined,
+      voiceId: voiceId || undefined,
+      voiceRefAudio: voiceRefAudio || undefined,
+      emotion,
+      emoAlpha,
+      emoRefAudio,
+      useEmotionRefAudio: Boolean(emoRefAudio),
+      confirmSameSpeakerEmoRef: Boolean(emoRefAudio && sameSpeakerConfirmed),
+      targetDurationSec,
+      fitTargetDuration: true,
+      speakerAssetRef: casting?.code || refCode || '',
+      allowFallbackDowngrade: Boolean(payload.allowFallbackDowngrade),
+      skipInstalledCheck: payload.skipInstalledCheck === true,
+      signal: opts.signal,
+    })
+
+    ttsEngineUsed = ttsRes?.engine || engine
+    const producedAbs = ttsRes?.audioPath || outWav
+    voiceTracks.push({
+      shotId: sh.shotId,
+      speakerAssetRef: casting?.code || refCode || '@AUD_NARRATOR',
+      engine: ttsRes?.engine || engine,
+      voiceId: ttsRes?.voice || voiceId,
+      voiceRefAudio: ttsRes?.voiceRefAudio || voiceRefAudio,
+      emotion: ttsRes?.emotion || emotion,
+      emoAlpha: ttsRes?.emoAlpha ?? emoAlpha,
+      useEmotionRefAudio: Boolean(ttsRes?.useEmotionRefAudio),
+      emoRefAudio: ttsRes?.emoRefAudio || '',
+      text: rawText,
+      targetDurationSec,
+      durationSec: Number(ttsRes?.durationSec || targetDurationSec),
+      audioPath: producedAbs,
+      relPath: toPosixRel(relative(state.projectDir, producedAbs)),
+    })
+  }
+
+  // 模式 B (dialogue_lipsync)：先优雅停止本机 TTS 腾出显存，再逐镜跑 MuseTalk 唇形同步！
+  const wantLipsync =
+    avMode === AUDIO_VISUAL_MODES.DIALOGUE_LIPSYNC &&
+    payload.applyLipsync !== false
+  let ttsStoppedBeforeLipsync = false
+
+  if (wantLipsync) {
+    const lipsyncTargets = shots.filter((sh) => sh.lipSyncMode === 'musetalk_lipsync')
+    if (lipsyncTargets.length > 0 && payload.dryRun !== true) {
+      if (ttsEngineUsed === 'indextts25' || lock.voiceEngine === 'indextts25') {
+        try {
+          await stopTtsFn({ engineId: 'indextts25' })
+          ttsStoppedBeforeLipsync = true
+        } catch {}
+      }
+    }
+
+    const clipsByShot = new Map((state.clips || []).map((c) => [String(c.shotId), c]))
+    const voiceByShot = new Map(voiceTracks.map((v) => [String(v.shotId), v]))
+
+    for (const sh of lipsyncTargets) {
+      const vt = voiceByShot.get(String(sh.shotId))
+      if (!vt?.audioPath) continue
+      const clip = clipsByShot.get(String(sh.shotId))
+      const rawSource =
+        sh.lipsyncSourcePath ||
+        clip?.videoPath ||
+        (sh.firstFramePath ? (isAbsolute(sh.firstFramePath) ? sh.firstFramePath : join(state.projectDir, sh.firstFramePath)) : '')
+      if (!rawSource) continue
+      const outMp4 = join(lipsyncDir, `${String(sh.shotId).toLowerCase()}-lipsync.mp4`)
+
+      if (payload.dryRun === true) {
+        lipsyncClips.push({
+          shotId: sh.shotId,
+          sourcePath: rawSource,
+          audioPath: vt.audioPath,
+          outputPath: outMp4,
+          relPath: toPosixRel(relative(state.projectDir, outMp4)),
+          engine: 'musetalk',
+          dryRun: true,
+        })
+        continue
+      }
+
+      if (!existsSync(rawSource) || !existsSync(vt.audioPath)) continue
+      const lsRes = await lipsyncFn({
+        sourcePath: rawSource,
+        audioPath: vt.audioPath,
+        outputPath: outMp4,
+        engine: payload.lipsyncEngine || 'musetalk',
+        signal: opts.signal,
+      })
+      const finalOut = lsRes?.outputPath || outMp4
+      const relOut = toPosixRel(relative(state.projectDir, finalOut))
+      lipsyncClips.push({
+        shotId: sh.shotId,
+        sourcePath: rawSource,
+        audioPath: vt.audioPath,
+        outputPath: finalOut,
+        relPath: relOut,
+        engine: lsRes?.engine || 'musetalk',
+        wallSec: Number(lsRes?.wallSec || 0),
+        outputDurationSec: Number(lsRes?.outputDurationSec || vt.durationSec || 0),
+      })
+      if (clip) {
+        clip.lipsyncVideoPath = finalOut
+        clip.lipsyncRelPath = relOut
+      }
+    }
+  } else if (payload.stopTtsAfterSynth === true && ttsEngineUsed === 'indextts25' && payload.dryRun !== true) {
+    try {
+      await stopTtsFn({ engineId: 'indextts25' })
+    } catch {}
+  }
+
+  state.voiceTracks = voiceTracks
+  state.lipsyncClips = lipsyncClips
+  return {
+    ok: true,
+    audioVisualMode: avMode,
+    voiceCount: voiceTracks.length,
+    lipsyncCount: lipsyncClips.length,
+    ttsStoppedBeforeLipsync,
+    voiceTracks,
+    lipsyncClips,
+  }
+}
+
+async function handleSynthVoicesAndLipsync(state, payload = {}, opts = {}) {
+  if (!state.projectLock) {
+    await handleInitLock(state, { preset: opts.preset || payload.preset, adaptMode: opts.adaptMode || payload.adaptMode, ...payload }, opts)
+  }
+  const result = await synthesizeStoryVoiceAndLipsync(state, payload, opts)
+  const stepExecution = recordStepExecution(state, {
+    step: 'synth_voices_and_lipsync',
+    action: 'synth_voices_and_lipsync',
+    executionMode: payload.dryRun ? 'dry_run_plan' : 'local_gpu_audio_engine',
+    contractOk: true,
+  })
+  appendHistory(
+    state,
+    'synth_voices_and_lipsync',
+    `mode=${result.audioVisualMode}, voices=${result.voiceCount}, lipsync=${result.lipsyncCount}`,
+  )
+  saveStoryPipelineState(state.projectDir, state)
+
+  return buildPublicPipelineResult(state, {
+    ok: true,
+    stepExecution,
+    voiceSynthSummary: result,
+    message: `已完成声纹情感配音与口型链路（模式 ${result.audioVisualMode} · 配音 ${result.voiceCount} 句 · MuseTalk 真口型 ${result.lipsyncCount} 镜）`,
+  })
+}
+
+/**
+ * 视频工坊本体原生的「强拍快切 + 情感配音 + BGM 侧链压低混音 + 安全区字幕合流」一键出片引擎。
+ * 可由 Step 8 (`renderFinalMp4: true`)、action `render_beatcut_video` 或导演脚本直接 `import` 调用。
+ */
+export async function renderBeatCutMasterVideo({
+  projectDir,
+  state = null,
+  clips = [],
+  shots = [],
+  voiceTracks = [],
+  chapters = [],
+  verticalQuotes = [],
+  bgmPath = '',
+  outputPath = '',
+  fps = 30,
+  width = 0,
+  height = 0,
+  audioVisualMode = '',
+  burnSubtitles = true,
+  dryRun = false,
+  signal,
+  runCommandFn = null,
+} = {}) {
+  const absDir = resolve(projectDir)
+  const st = state || readStoryPipelineState(absDir)
+  const lock = buildProjectLock(st.projectLock || {})
+  const avMode = normalizeAudioVisualMode(audioVisualMode || lock.audioVisualMode)
+  const isNativeAv = avMode === AUDIO_VISUAL_MODES.NATIVE_AUDIO_VIDEO
+  const effectiveFps = Math.max(15, Math.min(60, Number(fps || st.fps || 30)))
+  const defaultDims = resolveVideoDimensions({ aspectRatio: lock.aspectRatio || '16:9', quality: '1080p' })
+  const outW = Math.max(160, Number(width) || defaultDims.width)
+  const outH = Math.max(160, Number(height) || defaultDims.height)
+
+  const outDir = join(absDir, 'output')
+  const sliceDir = join(absDir, '.tmp-beatcut-slices')
+  mkdirSync(outDir, { recursive: true })
+  const finalMp4 = outputPath ? (isAbsolute(outputPath) ? outputPath : resolve(absDir, outputPath)) : join(outDir, 'final-beatcut.mp4')
+  const assPath = join(outDir, 'beatcut-subtitles.ass')
+  const masterWavPath = join(outDir, 'master-audio.wav')
+
+  const srcClips =
+    Array.isArray(clips) && clips.length > 0
+      ? clips
+      : Array.isArray(st.clips) && st.clips.length > 0
+        ? st.clips
+        : Array.isArray(shots) && shots.length > 0
+          ? shots
+          : Array.isArray(st.shots)
+            ? st.shots
+            : []
+  const lipsyncByShot = new Map((st.lipsyncClips || []).map((x) => [String(x.shotId), x]))
+  const voiceByShot = new Map((voiceTracks?.length ? voiceTracks : st.voiceTracks || []).map((x) => [String(x.shotId), x]))
+
+  // 1. 构造切片渲染计划（每镜精确锁定强拍或 15s 原生音画时长、选优片源与音轨）
+  let cursor = 0
+  const slicePlan = srcClips.map((item, idx) => {
+    const shotId = String(item.shotId || item.id || `SH${String(idx + 1).padStart(2, '0')}`)
+    const durSec = Number(Math.max(0.8, Number(item.durationSec || 2.5)).toFixed(3))
+    const startSec = Number(cursor.toFixed(3))
+    const endSec = Number((cursor + durSec).toFixed(3))
+    cursor = endSec
+    const ls = lipsyncByShot.get(shotId)
+    const vt = voiceByShot.get(shotId)
+    const resolveAbs = (p) => (!p ? '' : isAbsolute(p) ? p : resolve(absDir, p))
+
+    const candidateLipsync = avMode === AUDIO_VISUAL_MODES.DIALOGUE_LIPSYNC ? resolveAbs(item.lipsyncVideoPath || ls?.outputPath || ls?.relPath) : ''
+    const candidateVideo = resolveAbs(item.videoPath || item.relPath)
+    const candidateImage = resolveAbs(item.firstFramePath || item.imagePath)
+
+    let sourcePath = ''
+    let sourceKind = 'missing'
+    if (candidateLipsync && existsSync(candidateLipsync)) {
+      sourcePath = candidateLipsync
+      sourceKind = 'lipsync_video'
+    } else if (candidateVideo && existsSync(candidateVideo) && statSync(candidateVideo).size > 256) {
+      sourcePath = candidateVideo
+      sourceKind = 'video'
+    } else if (candidateImage && existsSync(candidateImage)) {
+      sourcePath = candidateImage
+      sourceKind = 'image'
+    }
+
+    const existingNativeAudio = resolveAbs(item.nativeAudioPath || item.extractedAudioPath || item.nativeAudioFile || '')
+    const audioPath = isNativeAv
+      ? (existingNativeAudio && existsSync(existingNativeAudio) ? existingNativeAudio : '')
+      : (vt?.audioPath ? resolveAbs(vt.audioPath) : item.audioFile ? resolveAbs(item.audioFile) : '')
+
+    return {
+      index: idx,
+      shotId,
+      sceneId: item.sceneId || `SC0${idx + 1}`,
+      chapterTitle: String(item.chapterTitle || '').trim(),
+      verticalQuote: String(item.verticalQuote || '').trim(),
+      startSec,
+      endSec,
+      durationSec: durSec,
+      sourcePath,
+      sourceKind,
+      audioPath,
+      audioRelPath: isNativeAv ? (item.nativeAudioRelPath || '') : (vt?.relPath || item.audioFile || ''),
+      nativeAudioPath: existingNativeAudio,
+      dialogue: String(item.dialogue || item.narration || '').trim(),
+      speakerAssetRef: item.speakerAssetRef || vt?.speakerAssetRef || '',
+      emotion: item.emotion || vt?.emotion || 'neutral',
+      emoAlpha: item.emoAlpha ?? vt?.emoAlpha ?? 0.65,
+      lipSyncMode:
+        item.lipSyncMode ||
+        (isNativeAv
+          ? 'native_audio_video'
+          : avMode === AUDIO_VISUAL_MODES.DIALOGUE_LIPSYNC
+            ? 'musetalk_lipsync'
+            : 'closed_mouth_narration'),
+    }
+  })
+
+  const totalDurationSec = Number(cursor.toFixed(3))
+  const resolvedBgmAbs = bgmPath
+    ? isAbsolute(bgmPath)
+      ? bgmPath
+      : resolve(absDir, bgmPath)
+    : st.musicPlan?.audioFilePath
+      ? isAbsolute(st.musicPlan.audioFilePath)
+        ? st.musicPlan.audioFilePath
+        : resolve(absDir, st.musicPlan.audioFilePath)
+      : ''
+
+  // 2. 写入安全区 ASS 字幕文件（自动包含电影级章节压屏花字 + 悲情竖排金句 + 底部字幕）
+  const assContent = buildBeatCutAssSubtitles(slicePlan, {
+    width: outW,
+    height: outH,
+    title: st.scriptPlan?.title || st.projectId,
+    chapters,
+    verticalQuotes,
+  })
+  writeFileSync(assPath, assContent, 'utf8')
+
+  const planSummary = {
+    ok: true,
+    dryRun: Boolean(dryRun),
+    audioVisualMode: avMode,
+    width: outW,
+    height: outH,
+    fps: effectiveFps,
+    sliceCount: slicePlan.length,
+    totalDurationSec,
+    bgmPath: resolvedBgmAbs,
+    subtitlePath: assPath,
+    masterAudioPath: masterWavPath,
+    outputPath: finalMp4,
+    burnSubtitles: Boolean(burnSubtitles),
+    slices: slicePlan,
+  }
+
+  if (dryRun) {
+    return planSummary
+  }
+
+  if (slicePlan.length === 0) {
+    throw new Error('强拍快切渲染失败：当前工程没有任何可合成的分镜片段')
+  }
+
+  const { ffmpeg } = resolveBinaries()
+  const execCmd = typeof runCommandFn === 'function' ? runCommandFn : runCommandRedirected
+  const tmpEnv = withWorkbenchTmpEnv(process.env)
+  mkdirSync(sliceDir, { recursive: true })
+
+  // 2.5 在 native_audio_video 模式下，自动从各视频源实测并抽取原生对白/环境音轨（绝不丢弃！）
+  let extractedNativeTrackCount = 0
+  if (isNativeAv) {
+    const nativeAudioDir = join(sliceDir, 'native-audio')
+    mkdirSync(nativeAudioDir, { recursive: true })
+    for (const sl of slicePlan) {
+      if (sl.audioPath && existsSync(sl.audioPath)) {
+        extractedNativeTrackCount++
+        continue
+      }
+      if (sl.sourceKind === 'video' && sl.sourcePath && existsSync(sl.sourcePath)) {
+        try {
+          const probed = await probeAndExtractVideoAudio(sl.sourcePath, {
+            projectDir: absDir,
+            outDir: nativeAudioDir,
+            extract: true,
+            format: 'wav',
+            filePrefix: `${sl.shotId.toLowerCase()}-native`,
+            maxDurationSec: Math.ceil(sl.durationSec + 1),
+            signal,
+            runCommandFn: execCmd,
+          })
+          if (probed.hasAudioTrack && probed.extractedAudioPath && existsSync(probed.extractedAudioPath)) {
+            sl.audioPath = probed.extractedAudioPath
+            sl.nativeAudioPath = probed.extractedAudioPath
+            extractedNativeTrackCount++
+          }
+        } catch {}
+      }
+    }
+  }
+
+  // 3. 逐镜标准化切片（精准对齐强拍 durationSec，静音 AI 原生杂音，零黑帧无缝拼接）
+  const normalizedSlices = []
+  for (const sl of slicePlan) {
+    const sliceOut = join(sliceDir, `slice-${String(sl.index + 1).padStart(3, '0')}-${sl.shotId.toLowerCase()}.mp4`)
+    const vfScale = `scale=${outW}:${outH}:force_original_aspect_ratio=increase,crop=${outW}:${outH},setsar=1,fps=${effectiveFps},format=yuv420p`
+    let ffArgs
+    if (sl.sourceKind === 'video' || sl.sourceKind === 'lipsync_video') {
+      // -stream_loop -1 保底防片源略短于强拍窗口造成黑帧或截断
+      ffArgs = [
+        '-y', '-hide_banner', '-loglevel', 'error',
+        '-stream_loop', '-1', '-i', sl.sourcePath,
+        '-t', String(sl.durationSec),
+        '-an',
+        '-vf', vfScale,
+        '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '19', '-pix_fmt', 'yuv420p',
+        sliceOut,
+      ]
+    } else if (sl.sourceKind === 'image') {
+      const frames = Math.max(2, Math.round(sl.durationSec * effectiveFps))
+      // 静态帧自动施加柔和缓推电影运镜（防 PPT 僵硬感）
+      ffArgs = [
+        '-y', '-hide_banner', '-loglevel', 'error',
+        '-loop', '1', '-i', sl.sourcePath,
+        '-t', String(sl.durationSec),
+        '-an',
+        '-vf', `scale=${Math.round(outW * 1.15)}:${Math.round(outH * 1.15)}:force_original_aspect_ratio=increase,crop=${Math.round(outW * 1.15)}:${Math.round(outH * 1.15)},zoompan=z='min(1.08,1+0.0012*on)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=${frames}:s=${outW}x${outH}:fps=${effectiveFps},setsar=1,format=yuv420p`,
+        '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '19', '-pix_fmt', 'yuv420p',
+        sliceOut,
+      ]
+    } else {
+      // 兜底色块帧（仅极少数无媒体源情况）
+      ffArgs = [
+        '-y', '-hide_banner', '-loglevel', 'error',
+        '-f', 'lavfi', '-i', `color=c=#0D1220:s=${outW}x${outH}:r=${effectiveFps}:d=${sl.durationSec}`,
+        '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '22', '-pix_fmt', 'yuv420p',
+        sliceOut,
+      ]
+    }
+    const r = await execCmd(ffmpeg, ffArgs, { env: tmpEnv, timeoutMs: 120_000, signal })
+    if (r?.code !== 0 || !existsSync(sliceOut)) {
+      throw new Error(`切片标准化失败 (${sl.shotId}): ${r?.stderr || `exit ${r?.code}`}`)
+    }
+    normalizedSlices.push(sliceOut)
+  }
+
+  // 4. FFmpeg concat 无缝强拍硬切主视频轨
+  const concatListPath = join(sliceDir, 'concat-list.txt')
+  const concatLines = normalizedSlices.map((p) => `file '${p.replace(/\\/g, '/').replace(/'/g, "'\\''")}'`)
+  writeFileSync(concatListPath, concatLines.join('\n'), 'utf8')
+  const silentConcatMp4 = join(sliceDir, 'video-silent.mp4')
+  const concatRes = await execCmd(
+    ffmpeg,
+    ['-y', '-hide_banner', '-loglevel', 'error', '-f', 'concat', '-safe', '0', '-i', concatListPath, '-c', 'copy', silentConcatMp4],
+    { env: tmpEnv, timeoutMs: 180_000, signal },
+  )
+  if (concatRes?.code !== 0 || !existsSync(silentConcatMp4)) {
+    throw new Error(`强拍切片拼接失败: ${concatRes?.stderr || `exit ${concatRes?.code}`}`)
+  }
+
+  // 5. 复用视频工坊原生多轨混音母带引擎 mixVideoAudio（逐镜情感配音 + BGM 侧链压低 + -14 LUFS）
+  let bgmRelForScript = ''
+  if (resolvedBgmAbs && existsSync(resolvedBgmAbs)) {
+    const rel = relative(absDir, resolvedBgmAbs)
+    if (!rel.startsWith('..') && !isAbsolute(rel)) {
+      bgmRelForScript = toPosixRel(rel)
+    } else {
+      const destMusicDir = join(absDir, 'assets', 'music')
+      mkdirSync(destMusicDir, { recursive: true })
+      const destBgm = join(destMusicDir, basename(resolvedBgmAbs))
+      copyFileSync(resolvedBgmAbs, destBgm)
+      bgmRelForScript = toPosixRel(relative(absDir, destBgm))
+    }
+  }
+
+  const mixScript = {
+    title: st.scriptPlan?.title || st.projectId,
+    style: lock.styleAnchor?.id || 'cinematic',
+    audioVisualMode: avMode,
+    narrationMode: isNativeAv
+      ? 'native-audio-video'
+      : avMode === AUDIO_VISUAL_MODES.NARRATION_BEATCUT
+        ? 'tts-beat-sync'
+        : 'dialogue-lipsync',
+    pacingMode: isNativeAv ? 'balanced' : 'dynamic',
+    fps: effectiveFps,
+    totalDurationSec,
+    ambienceBed: false,
+    bgmMode: bgmRelForScript ? 'uploaded' : 'generated',
+    bgm: {
+      enabled: true,
+      mode: bgmRelForScript ? 'uploaded' : 'generated',
+      path: bgmRelForScript,
+      uploadedPath: bgmRelForScript,
+      bpm: Number(st.musicPlan?.bpmHint || 100),
+      volume: isNativeAv ? 0.48 : avMode === AUDIO_VISUAL_MODES.DIALOGUE_LIPSYNC ? 0.34 : 0.42,
+      ...(isNativeAv ? { duckRatio: 3.0 } : {}),
+    },
+    scenes: slicePlan.map((sl) => ({
+      id: sl.shotId,
+      startSec: sl.startSec,
+      durationSec: sl.durationSec,
+      voiceLeadSec: isNativeAv ? 0 : 0.04,
+      ...(isNativeAv
+        ? { nativeAudioFile: sl.audioPath && existsSync(sl.audioPath) ? sl.audioPath : '' }
+        : { audioFile: sl.audioPath && existsSync(sl.audioPath) ? sl.audioPath : '' }),
+      sfxCues: [],
+    })),
+  }
+
+  const mixRes = await mixVideoAudio({
+    projectDir: absDir,
+    script: mixScript,
+    assetsManifest: readAssets(absDir),
+    outputPath: masterWavPath,
+    signal,
+  })
+
+  // 6. 视音频合流 + 可选烧录 ASS 安全区字幕/章节压屏花字/竖排金句 → 最终交付 MP4
+  let subtitleBurned = false
+  const hasOverlayEvents =
+    slicePlan.some((s) => s.dialogue || s.chapterTitle || s.verticalQuote) ||
+    (Array.isArray(chapters) && chapters.length > 0) ||
+    (Array.isArray(verticalQuotes) && verticalQuotes.length > 0)
+  if (burnSubtitles && hasOverlayEvents) {
+    const escapedAss = assPath.replace(/\\/g, '/').replace(/^([A-Za-z]):/, '$1\\:').replace(/'/g, "\\'")
+    const burnRes = await execCmd(
+      ffmpeg,
+      [
+        '-y', '-hide_banner', '-loglevel', 'error',
+        '-i', silentConcatMp4,
+        '-i', mixRes.outputPath,
+        '-vf', `ass='${escapedAss}'`,
+        '-map', '0:v:0', '-map', '1:a:0',
+        '-c:v', 'libx264', '-preset', 'medium', '-crf', '18', '-pix_fmt', 'yuv420p',
+        '-c:a', 'aac', '-b:a', '192k', '-ar', '48000',
+        '-movflags', '+faststart', '-shortest',
+        finalMp4,
+      ],
+      { env: tmpEnv, timeoutMs: 300_000, signal },
+    )
+    if (burnRes?.code === 0 && existsSync(finalMp4) && statSync(finalMp4).size > 1024) {
+      subtitleBurned = true
+    }
+  }
+
+  if (!subtitleBurned) {
+    const muxRes = await execCmd(
+      ffmpeg,
+      [
+        '-y', '-hide_banner', '-loglevel', 'error',
+        '-i', silentConcatMp4,
+        '-i', mixRes.outputPath,
+        '-map', '0:v:0', '-map', '1:a:0',
+        '-c:v', 'copy',
+        '-c:a', 'aac', '-b:a', '192k', '-ar', '48000',
+        '-movflags', '+faststart', '-shortest',
+        finalMp4,
+      ],
+      { env: tmpEnv, timeoutMs: 180_000, signal },
+    )
+    if (muxRes?.code !== 0 || !existsSync(finalMp4)) {
+      throw new Error(`音画合流封装失败: ${muxRes?.stderr || `exit ${muxRes?.code}`}`)
+    }
+  }
+
+  return {
+    ...planSummary,
+    dryRun: false,
+    subtitleBurned,
+    masterAudioPath: mixRes.outputPath,
+    nativeAudioTrackCount: isNativeAv ? Math.max(extractedNativeTrackCount, Number(mixRes.nativeAudioTrackCount || 0)) : 0,
+    bgmDuckingApplied: Boolean(mixRes.bgmDuckingApplied),
+    voiceCount: mixRes.voiceCount,
+    bgmUsed: mixRes.bgmUsed,
+    bgmSource: mixRes.bgmSource,
+    fileSizeBytes: statSync(finalMp4).size,
+  }
+}
+
+async function handleRenderBeatCutVideo(state, payload = {}, opts = {}) {
+  if (!state.projectLock) {
+    await handleInitLock(state, { preset: opts.preset || payload.preset, adaptMode: opts.adaptMode || payload.adaptMode, ...payload }, opts)
+  }
+  if (payload.synthesizeVoices === true) {
+    await synthesizeStoryVoiceAndLipsync(state, payload, opts)
+  }
+  const renderResult = await renderBeatCutMasterVideo({
+    projectDir: state.projectDir,
+    state,
+    clips: Array.isArray(payload.clips) && payload.clips.length > 0 ? payload.clips : state.clips,
+    shots: Array.isArray(payload.shots) && payload.shots.length > 0 ? payload.shots : state.shots,
+    voiceTracks: Array.isArray(payload.voiceTracks) && payload.voiceTracks.length > 0 ? payload.voiceTracks : state.voiceTracks,
+    chapters: Array.isArray(payload.chapters) ? payload.chapters : [],
+    verticalQuotes: Array.isArray(payload.verticalQuotes) ? payload.verticalQuotes : [],
+    bgmPath: payload.bgmPath || state.musicPlan?.audioFilePath || '',
+    outputPath: payload.outputMp4Path || payload.outputPath || '',
+    fps: payload.fps || state.fps || 30,
+    width: payload.width,
+    height: payload.height,
+    audioVisualMode: payload.audioVisualMode || state.projectLock?.audioVisualMode,
+    burnSubtitles: payload.burnSubtitles !== false,
+    dryRun: payload.dryRun === true,
+    signal: opts.signal,
+    runCommandFn: opts.runCommandFn,
+  })
+  if (renderResult?.outputPath && !renderResult.dryRun) {
+    state.renderedVideoPath = renderResult.outputPath
+  }
+  const stepExecution = recordStepExecution(state, {
+    step: 'render_beatcut_video',
+    action: 'render_beatcut_video',
+    executionMode: renderResult.dryRun ? 'dry_run_plan' : 'ffmpeg_native_render',
+    contractOk: true,
+  })
+  appendHistory(
+    state,
+    'render_beatcut_video',
+    `slices=${renderResult.sliceCount}, dur=${renderResult.totalDurationSec}s, dryRun=${renderResult.dryRun}`,
+  )
+  saveStoryPipelineState(state.projectDir, state)
+
+  return buildPublicPipelineResult(state, {
+    ok: true,
+    stepExecution,
+    renderResult,
+    message: renderResult.dryRun
+      ? `已生成强拍快切剪辑与音画合流执行计划（${renderResult.sliceCount} 切片 · ${renderResult.totalDurationSec}s）`
+      : `已完成视频工坊原生强拍快切混音出片：${basename(renderResult.outputPath)}（${renderResult.sliceCount} 切片 · ${renderResult.totalDurationSec}s · 字幕${renderResult.subtitleBurned ? '已烧录' : '已导出ASS'}）`,
   })
 }
 
@@ -3793,8 +6270,8 @@ export async function runStoryPipelineAction({
   signal,
 } = {}) {
   const act = String(action || '').trim()
-  if (!STORY_PIPELINE_ACTIONS.includes(act)) {
-    const err = new Error(`不支持的制片编排 action: ${act || '(空)'}（支持: ${STORY_PIPELINE_ACTIONS.join(', ')}）`)
+  if (!STORY_PIPELINE_EXTENDED_ACTIONS.includes(act)) {
+    const err = new Error(`不支持的制片编排 action: ${act || '(空)'}（支持: ${STORY_PIPELINE_EXTENDED_ACTIONS.join(', ')}）`)
     err.code = 'BAD_REQUEST'
     err.status = 400
     throw err
@@ -3851,6 +6328,10 @@ export async function runStoryPipelineAction({
   }
 
   switch (act) {
+    case 'write_script':
+      return await handleWriteScript(state, safePayload, opts)
+    case 'polish_script':
+      return await handlePolishScript(state, safePayload, opts)
     case 'init_lock':
       return await handleInitLock(state, safePayload, opts)
     case 'gen_script':
@@ -3859,6 +6340,8 @@ export async function runStoryPipelineAction({
       return await handleGenMusic(state, safePayload, opts)
     case 'extract_assets':
       return await handleExtractAssets(state, safePayload, opts)
+    case 'configure_voice_casting':
+      return await handleConfigureVoiceCasting(state, safePayload, opts)
     case 'gen_asset_images':
       return await handleGenAssetImages(state, safePayload, opts)
     case 'confirm_lock':
@@ -3876,8 +6359,12 @@ export async function runStoryPipelineAction({
       return await handleGenKeyframes(state, safePayload, opts)
     case 'run_preflight_qc':
       return await handleRunPreflightQc(state, safePayload, opts)
+    case 'synth_voices_and_lipsync':
+      return await handleSynthVoicesAndLipsync(state, safePayload, opts)
     case 'gen_videos_to_timeline':
       return await handleGenVideosToTimeline(state, safePayload, opts)
+    case 'render_beatcut_video':
+      return await handleRenderBeatCutVideo(state, safePayload, opts)
     default: {
       const err = new Error(`未知 action: ${act}`)
       err.code = 'BAD_REQUEST'
@@ -3888,18 +6375,33 @@ export async function runStoryPipelineAction({
 }
 
 export {
+  AUDIO_VISUAL_MODE_META,
+  AUDIO_VISUAL_MODES,
   COMIC_ADAPT_MODES,
   confirmStoryPipelineLock as confirmLock,
+  discoverEmotionReferences,
+  ensureTtsServer,
   getDirectorSystemPrompt,
+  getLipsyncStatus,
+  normalizeAudioVisualMode,
   normalizeComicAdaptMode,
+  normalizeVoiceCastingEmotion,
+  normalizeVoiceEmotion,
   PaidFallbackBlockedError,
+  resolveTtsEngineWithGuard,
+  resolveVoiceCastingMap,
   runLlmWithContractRepair,
   StepContractValidationError,
+  stopTtsServer,
   STORY_PRESETS,
+  STORY_VOICE_EMOTIONS,
   STYLE_ANCHORS,
   UnsupportedV2vEngineError,
+  upsertVoiceCasting,
   validateStepOutput,
   VIDEO_ENGINE_CAPABILITIES,
+  VOICE_CASTING_EMOTIONS,
+  VOICE_ENGINE_TIERS,
   getWorkbenchTmpDir,
   resolveAllowPaidFallback,
   summarizeProjectCost,

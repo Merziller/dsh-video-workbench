@@ -4,71 +4,292 @@ import { loadEnv, REPO_ROOT, resolveEnvPath } from '../shared/index.js'
 
 export const TTS_CONFIG_FILENAME = '.dsh-video-tts-config.json'
 
+/**
+ * 漫剧/短剧/AI婚礼微电影 6 维标准情感枚举与跨引擎参数映射（支持中英双语双向归一）
+ * - neutral | tender | sorrow | joy | intense | whisper
+ */
+export const STORY_VOICE_EMOTIONS = Object.freeze({
+  neutral: Object.freeze({
+    key: 'neutral',
+    zh: '平静',
+    label: '平静叙事 (neutral)',
+    emoRefLabel: '平静',
+    defaultAlpha: 0.45,
+    emoVector: Object.freeze([0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.85]),
+    minimaxEmotion: 'neutral',
+    doubaoEmotion: 'neutral',
+    cosyvoiceTag: '',
+  }),
+  tender: Object.freeze({
+    key: 'tender',
+    zh: '温柔',
+    label: '温润深情 (tender)',
+    emoRefLabel: '平静',
+    defaultAlpha: 0.62,
+    emoVector: Object.freeze([0.24, 0.0, 0.0, 0.0, 0.0, 0.08, 0.0, 0.56]),
+    minimaxEmotion: 'neutral',
+    doubaoEmotion: 'gentle',
+    cosyvoiceTag: '用温柔深情、略带微笑的语气轻声诉说',
+  }),
+  sorrow: Object.freeze({
+    key: 'sorrow',
+    zh: '伤心',
+    label: '哀婉哽咽 (sorrow)',
+    emoRefLabel: '伤心',
+    defaultAlpha: 0.78,
+    emoVector: Object.freeze([0.0, 0.0, 0.56, 0.0, 0.0, 0.30, 0.0, 0.0]),
+    minimaxEmotion: 'sad',
+    doubaoEmotion: 'sad',
+    cosyvoiceTag: '用低沉感伤、真挚动情的语气诉说',
+  }),
+  joy: Object.freeze({
+    key: 'joy',
+    zh: '高兴',
+    label: '欣喜明快 (joy)',
+    emoRefLabel: '高兴',
+    defaultAlpha: 0.75,
+    emoVector: Object.freeze([0.70, 0.0, 0.0, 0.0, 0.0, 0.0, 0.16, 0.0]),
+    minimaxEmotion: 'happy',
+    doubaoEmotion: 'happy',
+    cosyvoiceTag: '用开心明快、满怀喜悦的语气表达',
+  }),
+  intense: Object.freeze({
+    key: 'intense',
+    zh: '激昂',
+    label: '高燃爆发 (intense)',
+    emoRefLabel: '生气',
+    defaultAlpha: 0.85,
+    emoVector: Object.freeze([0.42, 0.24, 0.0, 0.0, 0.0, 0.0, 0.24, 0.0]),
+    minimaxEmotion: 'angry',
+    doubaoEmotion: 'excited',
+    cosyvoiceTag: '用热血激昂、铿锵有力且富有感染力的语气讲述',
+  }),
+  whisper: Object.freeze({
+    key: 'whisper',
+    zh: '悬念低沉',
+    label: '耳语悬念 (whisper)',
+    emoRefLabel: '害怕',
+    defaultAlpha: 0.55,
+    emoVector: Object.freeze([0.0, 0.0, 0.06, 0.22, 0.0, 0.34, 0.0, 0.26]),
+    minimaxEmotion: 'fearful',
+    doubaoEmotion: 'whisper',
+    cosyvoiceTag: '压低声线、气声贴耳、带有神秘宿命感地轻语',
+  }),
+})
+
+const EMOTION_ALIAS_TO_KEY = Object.freeze({
+  neutral: 'neutral',
+  平静: 'neutral',
+  自然: 'neutral',
+  客观: 'neutral',
+  专业: 'neutral',
+  tender: 'tender',
+  gentle: 'tender',
+  warm: 'tender',
+  romantic: 'tender',
+  温柔: 'tender',
+  温和: 'tender',
+  深情: 'tender',
+  亲切: 'tender',
+  治愈: 'tender',
+  sorrow: 'sorrow',
+  sad: 'sorrow',
+  melancholic: 'sorrow',
+  伤心: 'sorrow',
+  悲壮: 'sorrow',
+  哀伤: 'sorrow',
+  沧桑: 'sorrow',
+  深沉: 'sorrow',
+  joy: 'joy',
+  happy: 'joy',
+  cheerful: 'joy',
+  高兴: 'joy',
+  开心: 'joy',
+  欢快热情: 'joy',
+  热情: 'joy',
+  幸福: 'joy',
+  期待: 'joy',
+  intense: 'intense',
+  epic: 'intense',
+  angry: 'intense',
+  excited: 'intense',
+  激昂: 'intense',
+  激昂有力: 'intense',
+  热血: 'intense',
+  高燃: 'intense',
+  兴奋: 'intense',
+  生气: 'intense',
+  愤怒: 'intense',
+  怒: 'intense',
+  严肃: 'intense',
+  严肃强调: 'intense',
+  重点强调: 'intense',
+  whisper: 'whisper',
+  suspense: 'whisper',
+  fearful: 'whisper',
+  afraid: 'whisper',
+  耳语: 'whisper',
+  轻语: 'whisper',
+  悬念: 'whisper',
+  悬念低沉: 'whisper',
+  害怕: 'whisper',
+})
+
+/** 将任意中英文情绪词归一到 6 维标准情感对象（并限定 emoAlpha ∈ [0.2, 1.0]） */
+export function normalizeVoiceEmotion(rawEmotion = 'neutral', rawAlpha = undefined) {
+  const clean = String(rawEmotion || 'neutral').trim()
+  const key = EMOTION_ALIAS_TO_KEY[clean.toLowerCase()] || EMOTION_ALIAS_TO_KEY[clean] || 'neutral'
+  const spec = STORY_VOICE_EMOTIONS[key] || STORY_VOICE_EMOTIONS.neutral
+  const numAlpha = Number(rawAlpha)
+  const emoAlpha = Number.isFinite(numAlpha)
+    ? Number(Math.max(0.2, Math.min(1.0, numAlpha)).toFixed(2))
+    : spec.defaultAlpha
+  return {
+    ...spec,
+    rawEmotion: clean || spec.key,
+    emoAlpha,
+  }
+}
+
+export const VOICE_ENGINE_TIERS = Object.freeze({
+  local_zero_cost: Object.freeze(['indextts25', 'cosyvoice2', 'gptvoice']),
+  commercial_drama_api: Object.freeze(['doubao-tts', 'minimax-tts', 'fish-audio']),
+  offline_fallback_only: Object.freeze(['edge-tts', 'windows-sapi-cpu']),
+})
+
 export const BUILTIN_TTS_ENGINES = [
   {
     id: 'indextts25',
     builtin: true,
+    tier: 'local_zero_cost',
+    recommendedRank: 1,
     kind: 'indextts25',
-    name: 'IndexTTS-2.5 (高保真情感克隆)',
+    name: 'IndexTTS-2.5 (本机零元首选 · 音色情感解耦+时长控)',
     shortName: 'IndexTTS-2.5',
-    vramBadge: '推荐 8GB+ 显存',
-    description: '支持零样本音色克隆、情感语音参考及 Qwen 情绪指令控制，音质细腻。',
+    vramBadge: '本机 0 元 · 推荐 8GB+ 显存',
+    description: '漫剧/短剧主推：支持零样本音色锁死、情感参考音频解耦、8 维情感向量与精准 duration_factor 时长控。',
     supportsZeroShotClone: true,
+    supportsEmotionRef: true,
+    supportsDurationControl: true,
+  },
+  {
+    id: 'cosyvoice2',
+    builtin: true,
+    tier: 'local_zero_cost',
+    recommendedRank: 2,
+    kind: 'cosyvoice2',
+    name: 'CosyVoice 2 (本机零元 · 自然中文+细粒度标签)',
+    shortName: 'CosyVoice 2',
+    vramBadge: '本机 0 元 · 6GB+ 显存',
+    description: '阿里开源自然中文语音大模型，支持细粒度语气/情感指令标签与高保真零样本克隆（HTTP/CLI 均兼容）。',
+    supportsZeroShotClone: true,
+    supportsEmotionRef: true,
+    supportsDurationControl: false,
   },
   {
     id: 'indextts2',
     builtin: true,
+    tier: 'local_zero_cost',
+    recommendedRank: 3,
     kind: 'indextts2',
     name: 'IndexTTS-2 (经典本地版本)',
     shortName: 'IndexTTS-2',
     vramBadge: '6–8GB 显存',
     description: '兼容旧版 cy_app / IndexTTS-2 HTTP 与本地推理入口。',
     supportsZeroShotClone: true,
+    supportsEmotionRef: true,
+    supportsDurationControl: false,
   },
   {
     id: 'gptvoice',
     builtin: true,
+    tier: 'local_zero_cost',
+    recommendedRank: 4,
     kind: 'gptvoice',
-    name: 'GPT-SoVITS (低显存轻量克隆)',
+    name: 'GPT-SoVITS (本机低显存轻量克隆)',
     shortName: 'GPT-SoVITS',
     vramBadge: '4GB+ 显存 · 低配友好',
     description: '专为低显存 / 中低配显卡优化的轻量配音与音色克隆方案，兼容 api_v2.py 与 v1 接口。',
     supportsZeroShotClone: true,
+    supportsEmotionRef: false,
+    supportsDurationControl: false,
+  },
+  {
+    id: 'doubao-tts',
+    builtin: true,
+    tier: 'commercial_drama_api',
+    recommendedRank: 5,
+    kind: 'doubao-tts',
+    name: '火山方舟 · 豆包语音大模型 TTS (商用短剧顶流)',
+    shortName: '豆包云端语音',
+    vramBadge: '0GB 显存 · 商用顶流 API',
+    description: '接入火山引擎 / 豆包语音合成 HTTP 接口 (openspeech.bytedance.com/api/v1/tts)，支持多角色情感短剧音色。',
+    supportsZeroShotClone: false,
+    supportsEmotionRef: false,
+    supportsDurationControl: false,
+  },
+  {
+    id: 'minimax-tts',
+    builtin: true,
+    tier: 'commercial_drama_api',
+    recommendedRank: 6,
+    kind: 'minimax-tts',
+    name: 'MiniMax Speech-02-HD / 2.6-HD (商用短剧顶流)',
+    shortName: 'MiniMax Speech',
+    vramBadge: '0GB 显存 · 商用高表现力',
+    description: '支持 speech-02-hd / speech-2.6-hd 多情绪中文短剧配音与自定义音色 ID。',
+    supportsZeroShotClone: false,
+    supportsEmotionRef: false,
+    supportsDurationControl: false,
+  },
+  {
+    id: 'fish-audio',
+    builtin: true,
+    tier: 'commercial_drama_api',
+    recommendedRank: 7,
+    kind: 'fish-audio',
+    name: 'Fish Audio / Fish Speech (商用短剧顶流)',
+    shortName: 'Fish Audio',
+    vramBadge: '0GB 显存 · 商用/自建 API',
+    description: '支持 Fish Audio 云端 API (api.fish.audio/v1/tts) 与自建 Fish Speech OpenAI 兼容接口，表现力出众。',
+    supportsZeroShotClone: true,
+    supportsEmotionRef: false,
+    supportsDurationControl: false,
+  },
+  {
+    id: 'edge-tts',
+    builtin: true,
+    tier: 'offline_fallback_only',
+    fallbackOnly: true,
+    recommendedRank: 98,
+    kind: 'edge-tts',
+    name: 'Edge-TTS (仅无本地GPU/无API时兜底 · 禁静默降级)',
+    shortName: 'Edge-TTS 兜底',
+    vramBadge: '0GB 显存 · 仅降级兜底',
+    description: '微软神经语音命令行兜底引擎；当本地 IndexTTS-2.5 可用时严禁静默降级至本引擎。',
+    supportsZeroShotClone: false,
+    supportsEmotionRef: false,
+    supportsDurationControl: false,
   },
   ...(process.platform === 'win32'
     ? [
         {
           id: 'windows-sapi-cpu',
           builtin: true,
+          tier: 'offline_fallback_only',
+          fallbackOnly: true,
+          recommendedRank: 99,
           kind: 'windows-sapi',
-          name: 'Windows 系统原生中文语音 (零显卡纯CPU)',
+          name: 'Windows 系统原生中文语音 (零显卡离线兜底)',
           shortName: 'Windows 原生',
-          vramBadge: '0GB 显存 · 免下载开箱即用',
-          description: '直接调用 Windows 10/11 内置 System.Speech 中文语音引擎并支持语速调节，无独立显卡/低配电脑零配置立即可用。',
+          vramBadge: '0GB 显存 · 仅无GPU兜底',
+          description: '直接调用 Windows 10/11 内置 System.Speech 中文语音引擎，仅作无独立显卡且无云端 API 时的最后兜底。',
           supportsZeroShotClone: false,
+          supportsEmotionRef: false,
+          supportsDurationControl: false,
         },
       ]
     : []),
-  {
-    id: 'minimax-tts',
-    builtin: true,
-    kind: 'minimax-tts',
-    name: 'MiniMax Speech 云端情感语音 (T2A v2)',
-    shortName: 'MiniMax 云端语音',
-    vramBadge: '0GB 显存 · 云端高表现力',
-    description: '支持 speech-2.6-hd / speech-02-hd 及任意自定义模型 ID，无需本地显卡即可合成高表现力多情绪中文配音。',
-    supportsZeroShotClone: false,
-  },
-  {
-    id: 'doubao-tts',
-    builtin: true,
-    kind: 'doubao-tts',
-    name: '火山方舟 · 豆包语音大模型 TTS',
-    shortName: '豆包云端语音',
-    vramBadge: '0GB 显存 · 火山引擎云端',
-    description: '接入火山引擎 / 豆包语音合成 HTTP 接口 (openspeech.bytedance.com/api/v1/tts)，支持 AppID + Token + 自定义音色 voice_type。',
-    supportsZeroShotClone: false,
-  },
 ]
 
 export const QUICK_TTS_TEMPLATES = [
@@ -177,6 +398,13 @@ function defaultBuiltinOverridesFromEnv() {
       rootDir: resolveEnvPath('INDEXTTS_ROOT', ''),
       pythonBin: resolveEnvPath('INDEXTTS_PYTHON', ''),
     },
+    cosyvoice2: {
+      endpoint: (process.env.COSYVOICE_ENDPOINT || 'http://127.0.0.1:9882/tts').replace(/\/+$/, ''),
+      rootDir: resolveEnvPath('COSYVOICE_ROOT', ''),
+      pythonBin: resolveEnvPath('COSYVOICE_PYTHON', '') || resolveEnvPath('GPTVOICE_PYTHON', ''),
+      modelDir: resolveEnvPath('COSYVOICE_MODEL_DIR', ''),
+      sharedPylibs: resolveEnvPath('GPTVOICE_SHARED_PYLIBS', ''),
+    },
     indextts2: {
       endpoint: (process.env.INDEXTTS_ENDPOINT || 'http://127.0.0.1:9880').replace(/\/+$/, ''),
       rootDir: resolveEnvPath('INDEXTTS_ROOT', ''),
@@ -193,7 +421,7 @@ function defaultBuiltinOverridesFromEnv() {
     },
     'minimax-tts': {
       endpoint: (process.env.MINIMAX_TTS_ENDPOINT || 'https://api.minimaxi.com/v1/t2a_v2').replace(/\/+$/, ''),
-      model: process.env.MINIMAX_TTS_MODEL || 'speech-2.6-hd',
+      model: process.env.MINIMAX_TTS_MODEL || 'speech-02-hd',
       voiceId: process.env.MINIMAX_TTS_VOICE || 'male-qn-qingse',
       apiKey: process.env.MINIMAX_API_KEY || '',
     },
@@ -203,6 +431,16 @@ function defaultBuiltinOverridesFromEnv() {
       token: process.env.DOUBAO_TTS_TOKEN || '',
       cluster: process.env.DOUBAO_TTS_CLUSTER || 'volcano_tts',
       voiceType: process.env.DOUBAO_TTS_VOICE || 'zh_male_m392_conversation_wvae_bigtts',
+    },
+    'fish-audio': {
+      endpoint: (process.env.FISH_AUDIO_ENDPOINT || 'https://api.fish.audio/v1/tts').replace(/\/+$/, ''),
+      model: process.env.FISH_AUDIO_MODEL || 'speech-1.6',
+      referenceId: process.env.FISH_AUDIO_REFERENCE_ID || '',
+      apiKey: process.env.FISH_AUDIO_API_KEY || '',
+    },
+    'edge-tts': {
+      command: process.env.EDGE_TTS_BIN || 'edge-tts',
+      defaultVoice: process.env.EDGE_TTS_VOICE || 'zh-CN-YunxiNeural',
     },
   }
 }
@@ -221,10 +459,13 @@ export function loadTtsConfig(repoRoot = REPO_ROOT) {
   }
   const builtins = {
     indextts25: { ...envBuiltins.indextts25, ...(saved.builtins?.indextts25 || {}) },
+    cosyvoice2: { ...envBuiltins.cosyvoice2, ...(saved.builtins?.cosyvoice2 || {}) },
     indextts2: { ...envBuiltins.indextts2, ...(saved.builtins?.indextts2 || {}) },
     gptvoice: { ...envBuiltins.gptvoice, ...(saved.builtins?.gptvoice || {}) },
     'minimax-tts': { ...envBuiltins['minimax-tts'], ...(saved.builtins?.['minimax-tts'] || {}) },
     'doubao-tts': { ...envBuiltins['doubao-tts'], ...(saved.builtins?.['doubao-tts'] || {}) },
+    'fish-audio': { ...envBuiltins['fish-audio'], ...(saved.builtins?.['fish-audio'] || {}) },
+    'edge-tts': { ...envBuiltins['edge-tts'], ...(saved.builtins?.['edge-tts'] || {}) },
   }
   const customEngines = Array.isArray(saved.customEngines)
     ? saved.customEngines.filter((e) => e && typeof e === 'object' && e.id)
@@ -249,7 +490,7 @@ export function saveTtsConfig(nextInput = {}, repoRoot = REPO_ROOT) {
   const current = loadTtsConfig(repoRoot)
   const mergedBuiltins = { ...current.builtins }
   if (nextInput.builtins && typeof nextInput.builtins === 'object') {
-    for (const id of ['indextts25', 'indextts2', 'gptvoice', 'minimax-tts', 'doubao-tts']) {
+    for (const id of ['indextts25', 'cosyvoice2', 'indextts2', 'gptvoice', 'minimax-tts', 'doubao-tts', 'fish-audio', 'edge-tts']) {
       if (nextInput.builtins[id] && typeof nextInput.builtins[id] === 'object') {
         const prevB = mergedBuiltins[id] || {}
         const patch = { ...nextInput.builtins[id] }
@@ -393,6 +634,49 @@ export function getActiveTtsEngineId(repoRoot = REPO_ROOT) {
   return loadTtsConfig(repoRoot).activeEngineId || 'indextts25'
 }
 
+/** 检测本机 IndexTTS-2.5 是否已就绪安装（目录与 Python 存在），用于防止在本地可用时静默降级至 Edge-TTS/SAPI */
+export function isLocalIndexTts25Installed(repoRoot = REPO_ROOT) {
+  const cfg = loadTtsConfig(repoRoot)
+  const b = cfg.builtins?.indextts25 || {}
+  return Boolean(b.rootDir && existsSync(b.rootDir) && b.pythonBin && existsSync(b.pythonBin))
+}
+
+/**
+ * 带防静默降级守卫的配音引擎解析：
+ * - 当未显式开启 `allowFallbackDowngrade: true` 且本机 IndexTTS-2.5 可用时，
+ *   禁止把 `auto` 或默认请求静默降级为 `edge-tts` / `windows-sapi-cpu`。
+ */
+export function resolveTtsEngineWithGuard(requestedEngine = '', { repoRoot = REPO_ROOT, allowFallbackDowngrade = false, installedOverride } = {}) {
+  const wantedRaw = String(requestedEngine || '').trim().toLowerCase()
+  const localIdxOk = typeof installedOverride === 'boolean' ? installedOverride : isLocalIndexTts25Installed(repoRoot)
+  if (localIdxOk && !allowFallbackDowngrade) {
+    if (!wantedRaw || wantedRaw === 'auto') {
+      const cfg = loadTtsConfig(repoRoot)
+      const activeSpec = resolveTtsEngineSpec(cfg.activeEngineId, repoRoot)
+      if (activeSpec.fallbackOnly) {
+        const idxSpec = resolveTtsEngineSpec('indextts25', repoRoot)
+        return {
+          ...idxSpec,
+          engineId: idxSpec.id,
+          downgradePrevented: true,
+          downgradePreventedFrom: activeSpec.id,
+        }
+      }
+      return { ...activeSpec, engineId: activeSpec.id, downgradePrevented: false }
+    }
+    if ((wantedRaw === 'edge-tts' || wantedRaw === 'edge-tts-cpu' || wantedRaw === 'windows-sapi-cpu') && !allowFallbackDowngrade) {
+      const err = new Error(
+        `【禁止静默降级】检测到本机 IndexTTS-2.5 已安装可用，严禁静默降级至兜底引擎 ${wantedRaw}（如需强制使用兜底引擎，请显式传 allowFallbackDowngrade: true）。`,
+      )
+      err.code = 'TTS_SILENT_DOWNGRADE_BLOCKED'
+      err.status = 409
+      throw err
+    }
+  }
+  const spec = resolveTtsEngineSpec(requestedEngine, repoRoot)
+  return { ...spec, engineId: spec.id, downgradePrevented: false }
+}
+
 export function resolveTtsEngineSpec(requestedEngine = '', repoRoot = REPO_ROOT) {
   const cfg = loadTtsConfig(repoRoot)
   const wantedRaw = String(requestedEngine || '').trim()
@@ -405,16 +689,20 @@ export function resolveTtsEngineSpec(requestedEngine = '', repoRoot = REPO_ROOT)
       ...builtin,
       ...overrides,
       endpoint:
-        builtin.kind === 'windows-sapi'
+        builtin.kind === 'windows-sapi' || builtin.kind === 'edge-tts'
           ? ''
           : overrides.endpoint ||
             (builtin.id === 'gptvoice'
               ? 'http://127.0.0.1:9881'
-              : builtin.id === 'minimax-tts'
-                ? 'https://api.minimaxi.com/v1/t2a_v2'
-                : builtin.id === 'doubao-tts'
-                  ? 'https://openspeech.bytedance.com/api/v1/tts'
-                  : 'http://127.0.0.1:9880'),
+              : builtin.id === 'cosyvoice2'
+                ? 'http://127.0.0.1:9882/tts'
+                : builtin.id === 'minimax-tts'
+                  ? 'https://api.minimaxi.com/v1/t2a_v2'
+                  : builtin.id === 'doubao-tts'
+                    ? 'https://openspeech.bytedance.com/api/v1/tts'
+                    : builtin.id === 'fish-audio'
+                      ? 'https://api.fish.audio/v1/tts'
+                      : 'http://127.0.0.1:9880'),
     }
   }
 
@@ -437,7 +725,7 @@ export function getSafeTtsConfigSummary(repoRoot = REPO_ROOT) {
     ...BUILTIN_TTS_ENGINES.map((b) => {
       const ov = cfg.builtins[b.id] || {}
       const out = { ...b, ...ov }
-      if (b.id === 'minimax-tts') {
+      if (b.id === 'minimax-tts' || b.id === 'fish-audio') {
         out.hasApiKey = Boolean(String(ov.apiKey || '').trim())
         out.apiKeyMasked = maskSecret(ov.apiKey)
         out.apiKey = undefined

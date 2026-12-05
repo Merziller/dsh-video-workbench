@@ -21,6 +21,7 @@ import {
   castVoicesWithLlm,
   cloneRecordedVoice,
   deleteImportedVoice,
+  discoverEmotionReferences,
   ensureDefaultReferenceVoices,
   findBestAvailableWavVoice,
   getVoiceCatalog,
@@ -40,18 +41,24 @@ import {
   BUILTIN_TTS_ENGINES,
   getActiveTtsEngineId,
   getSafeTtsConfigSummary,
+  isLocalIndexTts25Installed,
   loadTtsConfig,
+  normalizeVoiceEmotion,
   QUICK_TTS_TEMPLATES,
   removeCustomTtsEngine,
   resolveTtsEngineSpec,
+  resolveTtsEngineWithGuard,
   saveTtsConfig,
   setActiveTtsEngine,
+  STORY_VOICE_EMOTIONS,
+  VOICE_ENGINE_TIERS,
 } from './tts-config.js'
 
 export {
   castVoicesWithLlm,
   cloneRecordedVoice,
   deleteImportedVoice,
+  discoverEmotionReferences,
   ensureDefaultReferenceVoices,
   getVoiceCatalog,
   importVoicePack,
@@ -64,16 +71,21 @@ export {
   getTtsInstallerCatalog,
   installTtsEngine,
   TTS_INSTALLER_PACKAGES,
+  isLocalIndexTts25Installed,
   loadTtsConfig,
+  normalizeVoiceEmotion,
   saveTtsConfig,
   setActiveTtsEngine,
   addOrUpdateCustomTtsEngine,
   removeCustomTtsEngine,
   getActiveTtsEngineId,
   resolveTtsEngineSpec,
+  resolveTtsEngineWithGuard,
   getSafeTtsConfigSummary,
   BUILTIN_TTS_ENGINES,
   QUICK_TTS_TEMPLATES,
+  STORY_VOICE_EMOTIONS,
+  VOICE_ENGINE_TIERS,
 }
 
 function substituteTemplateValue(tmpl, vars) {
@@ -255,14 +267,14 @@ async function synthesizeViaCustomCliTts(spec, vars, absOutputPath) {
   return { ok: true, provider: `${spec.id}-cli`, outputPath: absOutputPath }
 }
 
-async function synthesizeViaMinimaxCloudTts(spec, text, speed = 1.0, emotion = '平静', absOutputPath = '') {
+async function synthesizeViaMinimaxCloudTts(spec, text, speed = 1.0, emotion = 'neutral', absOutputPath = '', explicitVoiceId = '') {
   const apiKey = String(spec.apiKey || process.env.MINIMAX_API_KEY || '').trim()
   if (!apiKey) throw new Error('MiniMax Speech 云端配音未填写 API Key，请在「AI 引擎中心 -> 配音引擎」中配置。')
   const endpoint = String(spec.endpoint || 'https://api.minimaxi.com/v1/t2a_v2').trim()
-  const model = String(spec.model || 'speech-2.6-hd').trim()
-  const voiceId = String(spec.voiceId || spec.voice || 'male-qn-qingse').trim()
-  const emoMap = { 高兴: 'happy', 激昂: 'happy', 伤心: 'sad', 严肃: 'angry', 悬念低沉: 'fearful', 平静: 'neutral' }
-  const emoVal = emoMap[emotion] || 'neutral'
+  const model = String(spec.model || 'speech-02-hd').trim()
+  const voiceId = String(explicitVoiceId && explicitVoiceId !== 'auto' ? explicitVoiceId : spec.voiceId || spec.voice || 'male-qn-qingse').trim()
+  const emoNorm = normalizeVoiceEmotion(emotion)
+  const emoVal = emoNorm.minimaxEmotion || 'neutral'
   const res = await fetch(endpoint, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
@@ -303,7 +315,7 @@ async function synthesizeViaMinimaxCloudTts(spec, text, speed = 1.0, emotion = '
   return { ok: true, provider: `minimax-tts (${model})`, outputPath: absOutputPath }
 }
 
-async function synthesizeViaDoubaoCloudTts(spec, text, speed = 1.0, absOutputPath = '') {
+async function synthesizeViaDoubaoCloudTts(spec, text, speed = 1.0, emotion = 'neutral', absOutputPath = '', explicitVoiceId = '') {
   const appId = String(spec.appId || process.env.DOUBAO_TTS_APPID || '').trim()
   const token = String(spec.token || process.env.DOUBAO_TTS_TOKEN || '').trim()
   if (!appId || !token) {
@@ -311,7 +323,8 @@ async function synthesizeViaDoubaoCloudTts(spec, text, speed = 1.0, absOutputPat
   }
   const endpoint = String(spec.endpoint || 'https://openspeech.bytedance.com/api/v1/tts').trim()
   const cluster = String(spec.cluster || 'volcano_tts').trim()
-  const voiceType = String(spec.voiceType || spec.voice || 'zh_male_m392_conversation_wvae_bigtts').trim()
+  const voiceType = String(explicitVoiceId && explicitVoiceId !== 'auto' ? explicitVoiceId : spec.voiceType || spec.voice || 'zh_male_m392_conversation_wvae_bigtts').trim()
+  const emoNorm = normalizeVoiceEmotion(emotion)
   const reqId = `dsh-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
   const res = await fetch(endpoint, {
     method: 'POST',
@@ -328,6 +341,7 @@ async function synthesizeViaDoubaoCloudTts(spec, text, speed = 1.0, absOutputPat
         speed_ratio: Math.max(0.8, Math.min(2.0, Number(speed) || 1.0)),
         volume_ratio: 1.0,
         pitch_ratio: 1.0,
+        ...(emoNorm.doubaoEmotion && emoNorm.doubaoEmotion !== 'neutral' ? { emotion: emoNorm.doubaoEmotion } : {}),
       },
       request: {
         reqid: reqId,
@@ -352,6 +366,102 @@ async function synthesizeViaDoubaoCloudTts(spec, text, speed = 1.0, absOutputPat
     try { rmSync(tmpRaw, { force: true }) } catch {}
   }
   return { ok: true, provider: `doubao-tts (${voiceType})`, outputPath: absOutputPath }
+}
+
+async function synthesizeViaFishAudioTts(spec, text, speed = 1.0, emotion = 'neutral', absOutputPath = '', explicitVoiceId = '') {
+  const apiKey = String(spec.apiKey || process.env.FISH_AUDIO_API_KEY || '').trim()
+  const endpoint = String(spec.endpoint || 'https://api.fish.audio/v1/tts').trim()
+  const isLocal = /127\.0\.0\.1|localhost/i.test(endpoint)
+  if (!apiKey && !isLocal) {
+    throw new Error('Fish Audio 云端配音未填写 API Key，请在「AI 引擎中心 -> 配音引擎」中配置。')
+  }
+  const referenceId = String(explicitVoiceId && explicitVoiceId !== 'auto' ? explicitVoiceId : spec.referenceId || spec.voice || '').trim()
+  const headers = {
+    'Content-Type': 'application/json',
+    ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
+    ...(spec.model ? { model: String(spec.model) } : {}),
+  }
+  const body = /\/audio\/speech\/?$/i.test(endpoint)
+    ? { model: spec.model || 'speech-1.6', input: String(text || ''), voice: referenceId || 'default', response_format: 'wav', speed: Number(speed) || 1.0 }
+    : {
+        text: String(text || ''),
+        format: 'wav',
+        ...(referenceId ? { reference_id: referenceId } : {}),
+        prosody: { speed: Math.max(0.5, Math.min(2.0, Number(speed) || 1.0)) },
+      }
+  const res = await fetch(endpoint, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(120_000),
+  })
+  if (!res.ok) {
+    const errText = await res.text().catch(() => '')
+    throw new Error(`Fish Audio 合成失败 HTTP ${res.status}: ${errText.slice(0, 240)}`)
+  }
+  const buf = Buffer.from(await res.arrayBuffer())
+  if (buf.length < 128) throw new Error('Fish Audio 返回音频为空')
+  const tmpRaw = `${absOutputPath}.fish.bin`
+  writeFileSync(tmpRaw, buf)
+  try {
+    await normalizeOutputToPcmWav(tmpRaw, absOutputPath)
+  } finally {
+    try { rmSync(tmpRaw, { force: true }) } catch {}
+  }
+  return { ok: true, provider: `fish-audio (${spec.model || 'speech-1.6'})`, outputPath: absOutputPath }
+}
+
+async function synthesizeViaCosyVoice2Tts(spec, vars, emotionNorm, absOutputPath = '') {
+  const endpoint = String(spec.endpoint || 'http://127.0.0.1:9882/tts').trim()
+  const payload = {
+    text: vars.text,
+    instruct_text: emotionNorm.cosyvoiceTag || '',
+    emotion: emotionNorm.key,
+    speed: Number(vars.speed) || 1.0,
+    ref_audio: vars.refAudio || '',
+    prompt_text: vars.promptText || '',
+    lang: vars.lang || 'zh',
+  }
+  const res = await fetch(endpoint, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+    signal: AbortSignal.timeout(180_000),
+  })
+  if (!res.ok) {
+    const errText = await res.text().catch(() => '')
+    throw new Error(`CosyVoice 2 HTTP ${res.status} (${endpoint}): ${errText.slice(0, 240)}`)
+  }
+  const rawBuf = Buffer.from(await res.arrayBuffer())
+  if (rawBuf.length < 128) throw new Error('CosyVoice 2 返回音频为空')
+  const tmpRaw = `${absOutputPath}.cosy.wav`
+  writeFileSync(tmpRaw, rawBuf)
+  try {
+    await normalizeOutputToPcmWav(tmpRaw, absOutputPath)
+  } finally {
+    try { rmSync(tmpRaw, { force: true }) } catch {}
+  }
+  return { ok: true, provider: 'cosyvoice2-http', outputPath: absOutputPath }
+}
+
+async function synthesizeViaEdgeTts(spec, text, speed = 1.0, explicitVoice = '', absOutputPath = '') {
+  const cmd = String(spec.command || 'edge-tts').trim()
+  const voice = String(explicitVoice && /Neural$/i.test(explicitVoice) ? explicitVoice : spec.defaultVoice || 'zh-CN-YunxiNeural').trim()
+  const ratePct = Math.max(-40, Math.min(50, Math.round((Number(speed || 1.0) - 1.0) * 100)))
+  const rateArg = `${ratePct >= 0 ? '+' : ''}${ratePct}%`
+  const tmpMp3 = `${absOutputPath}.edge.mp3`
+  const run = await runCommandRedirected(cmd, ['--text', String(text || ''), '--voice', voice, `--rate=${rateArg}`, '--write-media', tmpMp3], {
+    timeoutMs: 90_000,
+  })
+  if (run.code !== 0 || !existsSync(tmpMp3) || statSync(tmpMp3).size < 128) {
+    throw new Error(`Edge-TTS 合成失败: ${(run.stderr || run.stdout || `exit ${run.code}`).slice(0, 260)}`)
+  }
+  try {
+    await normalizeOutputToPcmWav(tmpMp3, absOutputPath)
+  } finally {
+    try { rmSync(tmpMp3, { force: true }) } catch {}
+  }
+  return { ok: true, provider: `edge-tts-fallback (${voice})`, outputPath: absOutputPath }
 }
 
 async function synthesizeViaWindowsSapi(text, speed = 1.0, gender = 'neutral', absOutputPath = '') {
@@ -400,6 +510,156 @@ async function synthesizeViaWindowsSapi(text, speed = 1.0, gender = 'neutral', a
 }
 
 /**
+ * Safe speech rate / time-stretch guard range for IndexTTS-2.5 & FFmpeg atempo.
+ * Stretching beyond 0.94x~1.08x causes unnatural pitch/formant distortion or chipmunk artifacts.
+ */
+export const SAFE_TTS_SPEED_RANGE = Object.freeze({
+  min: 0.94,
+  max: 1.08,
+})
+
+const EXTERNAL_EMO_REF_DIR_RE = /(?:^|[\\/])(?:情感参考|emotion[_-]?ref(?:s|erences?)?)(?:[\\/]|$)/i
+
+/**
+ * Guard against cross-speaker / cross-language `emoRefAudio` contamination (e.g. mixing English female
+ * emotion WAVs from an external emotion-reference folder into a Chinese male speaker voice).
+ * Default is strictly OFF (`useEmotionRefAudio: false`, `emoRefAudio: ''`).
+ * Only allows an explicit `emoRefAudio` when BOTH `useEmotionRefAudio === true` AND
+ * `confirmSameSpeakerEmoRef === true` are explicitly confirmed by the caller.
+ */
+export function resolveSafeEmotionReferenceAudio({
+  useEmotionRefAudio = false,
+  emoRefAudio = '',
+  confirmSameSpeakerEmoRef = false,
+  matchedEmotionAudio = '',
+} = {}) {
+  const cleanEmoRef = String(emoRefAudio || '').trim()
+  const hasExplicitFile = Boolean(cleanEmoRef && existsSync(cleanEmoRef))
+
+  if (useEmotionRefAudio !== true) {
+    let blockedReason = ''
+    if (cleanEmoRef || matchedEmotionAudio) {
+      blockedReason = 'useEmotionRefAudio 默认关闭，已阻断外部 emoRefAudio 挂载以防止跨人/跨语种串音畸变（仅依赖纯净单一主参考音色）'
+    }
+    return { emoRefAudio: '', enabled: false, blockedReason }
+  }
+
+  // Even when `useEmotionRefAudio` is turned on, NEVER auto-mount external `情感参考/*.wav` packs!
+  if (!cleanEmoRef) {
+    return {
+      emoRefAudio: '',
+      enabled: false,
+      blockedReason: '已禁止自动挂载外部 情感参考/*.wav；如需启用情绪参考音频，请显式指定同音色参考 WAV 并确认 confirmSameSpeakerEmoRef=true',
+    }
+  }
+  if (!hasExplicitFile) {
+    return {
+      emoRefAudio: '',
+      enabled: false,
+      blockedReason: `指定的情绪参考音频不存在，已忽略: ${cleanEmoRef}`,
+    }
+  }
+  if (confirmSameSpeakerEmoRef !== true) {
+    const looksExternalPack = EXTERNAL_EMO_REF_DIR_RE.test(cleanEmoRef)
+    return {
+      emoRefAudio: '',
+      enabled: false,
+      blockedReason: looksExternalPack
+        ? '检测到外部 情感参考/ 异人或跨语种样本且未勾选同音色确认（confirmSameSpeakerEmoRef=true），已强制阻断以防变调串音'
+        : '启用 emoRefAudio 必须显式确认 confirmSameSpeakerEmoRef=true（确认与主音色为同一说话人），已阻断未确认样本',
+    }
+  }
+
+  return {
+    emoRefAudio: resolve(cleanEmoRef),
+    enabled: true,
+    blockedReason: '',
+  }
+}
+
+/**
+ * Compute pitch-safe speech speed, IndexTTS `durationFactor`, and post-TTS FFmpeg `atempo` ratio,
+ * strictly clamped inside `SAFE_TTS_SPEED_RANGE` (0.94x~1.08x) so aggressive targetDurationSec
+ * windows can NEVER compress or distort vocal timbre.
+ */
+export function computeSafeTargetDurationControl({
+  text = '',
+  targetDurationSec = 0,
+  actualDurationSec = 0,
+  explicitSpeed = NaN,
+  explicitDurationFactor = NaN,
+  sceneSpeed = NaN,
+} = {}) {
+  const clampSafe = (v) => Number(Math.max(SAFE_TTS_SPEED_RANGE.min, Math.min(SAFE_TTS_SPEED_RANGE.max, v)).toFixed(3))
+  const wantedTargetSec = Number(targetDurationSec)
+  const hasExplicitSpeed = Number.isFinite(Number(explicitSpeed)) && Number(explicitSpeed) > 0
+  const hasExplicitDurFactor = Number.isFinite(Number(explicitDurationFactor)) && Number(explicitDurationFactor) > 0
+  const hasSceneSpeed = Number.isFinite(Number(sceneSpeed)) && Number(sceneSpeed) > 0
+
+  let estNaturalSec = 0
+  let rawTargetFactor = NaN
+  let clampedTargetFactor = NaN
+  let speedClamped = false
+
+  if (Number.isFinite(wantedTargetSec) && wantedTargetSec >= 0.8 && !hasExplicitSpeed && !hasExplicitDurFactor) {
+    const cleanText = String(text || '')
+    const cleanLen = cleanText.replace(/[\s，。！？；：、""''《》()（）,.!?;:'"-]/g, '').length
+    const punctSec = (cleanText.match(/[，、；,]/g) || []).length * 0.14 + (cleanText.match(/[。！？.!?]/g) || []).length * 0.24
+    estNaturalSec = Number(Math.max(0.8, cleanLen / 4.1 + punctSec + 0.18).toFixed(3))
+    rawTargetFactor = wantedTargetSec / estNaturalSec
+    clampedTargetFactor = clampSafe(rawTargetFactor)
+    if (Math.abs(rawTargetFactor - clampedTargetFactor) > 0.001) speedClamped = true
+  }
+
+  let effectiveSpeed = 1.0
+  let effectiveDurationFactor = 1.0
+  if (hasExplicitSpeed) {
+    const rawSpd = Number(explicitSpeed)
+    effectiveSpeed = clampSafe(rawSpd)
+    if (Math.abs(rawSpd - effectiveSpeed) > 0.001) speedClamped = true
+    effectiveDurationFactor = clampSafe(1.0 / effectiveSpeed)
+  } else if (hasExplicitDurFactor) {
+    const rawDf = Number(explicitDurationFactor)
+    effectiveDurationFactor = clampSafe(rawDf)
+    if (Math.abs(rawDf - effectiveDurationFactor) > 0.001) speedClamped = true
+    effectiveSpeed = clampSafe(1.0 / effectiveDurationFactor)
+  } else if (Number.isFinite(clampedTargetFactor) && clampedTargetFactor > 0) {
+    effectiveDurationFactor = clampedTargetFactor
+    effectiveSpeed = clampSafe(1.0 / effectiveDurationFactor)
+  } else if (hasSceneSpeed) {
+    const rawSc = Number(sceneSpeed)
+    effectiveSpeed = clampSafe(rawSc)
+    if (Math.abs(rawSc - effectiveSpeed) > 0.001) speedClamped = true
+    effectiveDurationFactor = clampSafe(1.0 / effectiveSpeed)
+  }
+
+  // Post-synthesis FFmpeg atempo ratio (when actual WAV still exceeds targetDurationSec)
+  let needsAtempoFit = false
+  let rawAtempoRatio = 1.0
+  let safeAtempoRatio = 1.0
+  let atempoClamped = false
+  const actualSec = Number(actualDurationSec)
+  if (Number.isFinite(wantedTargetSec) && wantedTargetSec >= 0.8 && Number.isFinite(actualSec) && actualSec > wantedTargetSec * 1.04) {
+    needsAtempoFit = true
+    rawAtempoRatio = actualSec / (wantedTargetSec * 0.98)
+    safeAtempoRatio = clampSafe(rawAtempoRatio)
+    if (Math.abs(rawAtempoRatio - safeAtempoRatio) > 0.001) atempoClamped = true
+  }
+
+  return {
+    estNaturalSec,
+    effectiveSpeed,
+    effectiveDurationFactor,
+    speedClamped,
+    needsAtempoFit,
+    rawAtempoRatio: Number(rawAtempoRatio.toFixed(3)),
+    safeAtempoRatio,
+    atempoClamped,
+    range: SAFE_TTS_SPEED_RANGE,
+  }
+}
+
+/**
  * Core execution function for `generate_speech`.
  * Synthesizes WAV via IndexTTS-2.5, IndexTTS-2, GPT-SoVITS, or user-configured custom HTTP/OpenAI/CLI TTS engines,
  * measures exact duration via `ffprobe`, computes `durationInFrames = Math.ceil(durationSec * fps)`, and updates `script.json`.
@@ -409,6 +669,16 @@ export async function executeGenerateSpeech(args = {}) {
   const {
     text,
     emotion = '平静',
+    emoAlpha: rawEmoAlpha,
+    emoRefAudio = '',
+    emoVector = null,
+    useEmotionRefAudio = false,
+    confirmSameSpeakerEmoRef = false,
+    confirm_same_speaker_emo_ref = false,
+    targetDurationSec = 0,
+    fitTargetDuration = false,
+    voiceRefAudio = '',
+    speakerAssetRef = '',
     lang = '',
     durationFactor = 1.0,
     outputPath,
@@ -418,6 +688,8 @@ export async function executeGenerateSpeech(args = {}) {
     scriptPath = '',
     sceneId = '',
     allowDirectPython = false,
+    allowFallbackDowngrade = false,
+    runCommandFn = runCommandRedirected,
   } = args
 
   if (!text || !String(text).trim()) {
@@ -427,8 +699,13 @@ export async function executeGenerateSpeech(args = {}) {
     throw new Error('Parameter `outputPath` is required for generate_speech.')
   }
 
-  const engineSpec = resolveTtsEngineSpec(requestedEngine || getActiveTtsEngineId())
+  const engineSpec = resolveTtsEngineWithGuard(requestedEngine || getActiveTtsEngineId(), {
+    allowFallbackDowngrade: Boolean(allowFallbackDowngrade),
+  })
   const engine = engineSpec.id
+  const emotionNorm = normalizeVoiceEmotion(emotion, rawEmoAlpha)
+  const effectiveEmotionZh = emotionNorm.zh
+  const effectiveEmoAlpha = emotionNorm.emoAlpha
 
   let projectMeta = {}
   let targetScene = { narration: text, emotion, voiceId }
@@ -463,9 +740,10 @@ export async function executeGenerateSpeech(args = {}) {
   const absOutputPath = isAbsolute(outputPath) ? outputPath : resolve(baseDir, outputPath)
   mkdirSync(dirname(absOutputPath), { recursive: true })
 
-  // Reference audio selection
+  // Reference audio selection (locked explicit `voiceRefAudio` ALWAYS wins to preserve speaker identity!)
   let effectiveVoice = selectedVoice
-  let refAudio = selectedVoice.resolvedRefPath || ''
+  const explicitLockedRef = String(voiceRefAudio || '').trim()
+  let refAudio = explicitLockedRef && existsSync(explicitLockedRef) ? resolve(explicitLockedRef) : selectedVoice.resolvedRefPath || ''
   const fallbackRef = resolveEnvPath('DEFAULT_REF_AUDIO', '')
   if (!refAudio || !existsSync(refAudio) || refAudio.toLowerCase().endsWith('.pt')) {
     const siblingWav = ['.wav', '.mp3', '.flac']
@@ -483,6 +761,19 @@ export async function executeGenerateSpeech(args = {}) {
       }
     }
   }
+
+  // Strictly guard emotion reference audio: NEVER auto-mount external cross-speaker / foreign-language
+  // emotion WAVs (`情感参考/*.wav`)! Only allow explicit `emoRefAudio` when BOTH `useEmotionRefAudio === true`
+  // AND `confirmSameSpeakerEmoRef === true` are explicitly confirmed.
+  const sameSpeakerConfirmed = confirmSameSpeakerEmoRef === true || confirm_same_speaker_emo_ref === true
+  const emoRefResolution = resolveSafeEmotionReferenceAudio({
+    useEmotionRefAudio: useEmotionRefAudio === true,
+    emoRefAudio,
+    confirmSameSpeakerEmoRef: sameSpeakerConfirmed,
+    matchedEmotionAudio: matched.emotionAudio || '',
+  })
+  const resolvedEmoAudio = emoRefResolution.emoRefAudio
+  const emoRefBlockedReason = emoRefResolution.blockedReason
 
   const resolvedPromptText =
     effectiveVoice.promptText || (fallbackRef && refAudio === fallbackRef ? process.env.DEFAULT_REF_TEXT || '' : '')
@@ -503,27 +794,36 @@ export async function executeGenerateSpeech(args = {}) {
   const explicitSpeed = Number(args.speed)
   const explicitDurFactor = args.durationFactor !== undefined ? Number(args.durationFactor) : NaN
   const sceneSpeed = Number(targetScene?.speechRate)
-  const effectiveSpeed =
-    Number.isFinite(explicitSpeed) && explicitSpeed > 0
-      ? Math.max(0.7, Math.min(1.4, explicitSpeed))
-      : Number.isFinite(explicitDurFactor) && explicitDurFactor > 0
-        ? Math.max(0.7, Math.min(1.4, 1 / explicitDurFactor))
-        : Number.isFinite(sceneSpeed) && sceneSpeed > 0
-          ? Math.max(0.7, Math.min(1.4, sceneSpeed))
-          : 1.0
-  const effectiveDurationFactor =
-    Number.isFinite(explicitDurFactor) && explicitDurFactor > 0 && !(Number.isFinite(explicitSpeed) && explicitSpeed > 0)
-      ? Math.max(0.7, Math.min(1.4, explicitDurFactor))
-      : Number((1.0 / effectiveSpeed).toFixed(3))
+  const wantedTargetSec = Number(targetDurationSec)
+  const preDurationCtrl = computeSafeTargetDurationControl({
+    text: spokenText,
+    targetDurationSec: wantedTargetSec,
+    explicitSpeed,
+    explicitDurationFactor: explicitDurFactor,
+    sceneSpeed,
+  })
+  const effectiveSpeed = preDurationCtrl.effectiveSpeed
+  const effectiveDurationFactor = preDurationCtrl.effectiveDurationFactor
 
   let providerInfo = {}
 
   if (engineSpec.kind === 'windows-sapi') {
     providerInfo = await synthesizeViaWindowsSapi(spokenText, effectiveSpeed, effectiveVoice.gender || 'neutral', absOutputPath)
+  } else if (engineSpec.kind === 'edge-tts') {
+    providerInfo = await synthesizeViaEdgeTts(engineSpec, spokenText, effectiveSpeed, voiceId, absOutputPath)
   } else if (engineSpec.kind === 'minimax-tts') {
-    providerInfo = await synthesizeViaMinimaxCloudTts(engineSpec, spokenText, effectiveSpeed, emotion, absOutputPath)
+    providerInfo = await synthesizeViaMinimaxCloudTts(engineSpec, spokenText, effectiveSpeed, emotionNorm.key, absOutputPath, voiceId)
   } else if (engineSpec.kind === 'doubao-tts') {
-    providerInfo = await synthesizeViaDoubaoCloudTts(engineSpec, spokenText, effectiveSpeed, absOutputPath)
+    providerInfo = await synthesizeViaDoubaoCloudTts(engineSpec, spokenText, effectiveSpeed, emotionNorm.key, absOutputPath, voiceId)
+  } else if (engineSpec.kind === 'fish-audio') {
+    providerInfo = await synthesizeViaFishAudioTts(engineSpec, spokenText, effectiveSpeed, emotionNorm.key, absOutputPath, voiceId)
+  } else if (engineSpec.kind === 'cosyvoice2') {
+    providerInfo = await synthesizeViaCosyVoice2Tts(
+      engineSpec,
+      { text: spokenText, speed: effectiveSpeed, refAudio, promptText: resolvedPromptText, lang: lang || 'zh' },
+      emotionNorm,
+      absOutputPath,
+    )
   } else if (engineSpec.kind === 'openai-tts' || engineSpec.kind === 'http-json' || engineSpec.kind === 'cli-command') {
     const customVars = {
       text: spokenText,
@@ -608,23 +908,37 @@ export async function executeGenerateSpeech(args = {}) {
 
     const effectiveLang = String(lang || (engineSpec.kind === 'gptvoice' ? engineSpec.textLang || 'zh' : '')).trim()
 
+    const effectiveEmoVector =
+      Array.isArray(emoVector) && emoVector.length === 8
+        ? emoVector
+        : !resolvedEmoAudio && emotionNorm.key !== 'neutral'
+          ? Array.from(emotionNorm.emoVector)
+          : null
+
     const bridgeArgs = [
       bridgeScript,
       '--engine', engineSpec.kind,
       '--text', spokenText,
       '--output', absOutputPath,
-      '--emotion', emotion,
+      '--emotion', effectiveEmotionZh,
+      '--emo-alpha', String(effectiveEmoAlpha),
       '--lang', effectiveLang,
       '--duration-factor', String(effectiveDurationFactor),
       '--speed', String(effectiveSpeed.toFixed(3)),
       '--voice-id', effectiveVoice.id,
       '--ref-audio', refAudio,
-      '--emo-audio', matched.emotionAudio || '',
+      '--emo-audio', resolvedEmoAudio,
       '--prompt-text', resolvedPromptText,
       '--endpoint', endpoint,
       '--engine-root', engineRoot,
       '--fallback-ref', fallbackRef || refAudio || '',
     ]
+    if (effectiveEmoVector) {
+      bridgeArgs.push('--emo-vector', JSON.stringify(effectiveEmoVector))
+    }
+    if (resolvedEmoAudio && sameSpeakerConfirmed) {
+      bridgeArgs.push('--confirm-same-speaker-emo-ref')
+    }
     if (allowDirectPython) {
       bridgeArgs.push('--allow-direct-python')
     }
@@ -632,7 +946,7 @@ export async function executeGenerateSpeech(args = {}) {
       bridgeArgs.push('--allow-placeholder')
     }
 
-    const synthResult = await runCommandRedirected(pythonBin, bridgeArgs, {
+    const synthResult = await runCommandFn(pythonBin, bridgeArgs, {
       timeoutMs: 420_000,
       env: { ...process.env, PYTHONUTF8: '1', PYTHONIOENCODING: 'utf-8' },
     })
@@ -652,7 +966,41 @@ export async function executeGenerateSpeech(args = {}) {
 
   // 4. Probe exact duration via `ffprobe` (strictly forbidden to guess duration)
   const safeFps = Number(fps) > 0 ? Number(fps) : Number(projectMeta.fps) || 30
-  const probe = await probeAudioDuration(absOutputPath, safeFps)
+  let probe = await probeAudioDuration(absOutputPath, safeFps)
+
+  // Optional pitch-safe slice-window time-fit: strictly clamped to SAFE_TTS_SPEED_RANGE (0.94x~1.08x)
+  // so FFmpeg `atempo` NEVER aggressively compresses vocals into chipmunk/distorted pitch.
+  let durationFitted = false
+  let durationFitClamped = preDurationCtrl.speedClamped
+  let appliedAtempoRatio = 1.0
+  const postDurationCtrl = computeSafeTargetDurationControl({
+    text: spokenText,
+    targetDurationSec: wantedTargetSec,
+    actualDurationSec: probe.durationSec,
+    explicitSpeed,
+    explicitDurationFactor: explicitDurFactor,
+    sceneSpeed,
+  })
+  if (fitTargetDuration && postDurationCtrl.needsAtempoFit) {
+    const tempoRatio = postDurationCtrl.safeAtempoRatio
+    if (postDurationCtrl.atempoClamped) durationFitClamped = true
+    if (Math.abs(tempoRatio - 1.0) >= 0.005) {
+      const { ffmpeg } = resolveBinaries()
+      const fitTmp = `${absOutputPath}.fit.wav`
+      const fitRun = await runCommandFn(
+        ffmpeg,
+        ['-y', '-i', absOutputPath, '-af', `atempo=${tempoRatio.toFixed(3)}`, '-ar', '24000', '-ac', '1', '-c:a', 'pcm_s16le', fitTmp],
+        { timeoutMs: 45_000 },
+      )
+      if (fitRun.code === 0 && existsSync(fitTmp)) {
+        writeFileSync(absOutputPath, readFileSync(fitTmp))
+        try { rmSync(fitTmp, { force: true }) } catch {}
+        probe = await probeAudioDuration(absOutputPath, safeFps)
+        durationFitted = true
+        appliedAtempoRatio = tempoRatio
+      }
+    }
+  }
 
   // 5. Write back exact durationSec, durationInFrames, voiceId, and subtitle timestamps into `script.json`
   let scriptUpdated = false
@@ -748,7 +1096,22 @@ export async function executeGenerateSpeech(args = {}) {
     voiceName: effectiveVoice.name,
     voiceUsed: effectiveVoice.name,
     voiceRefAudio: refAudio,
-    voiceMatchMode: matched.mode,
+    speakerAssetRef: speakerAssetRef || '',
+    emotion: emotionNorm.key,
+    emotionZh: effectiveEmotionZh,
+    emoAlpha: effectiveEmoAlpha,
+    useEmotionRefAudio: Boolean(useEmotionRefAudio === true && resolvedEmoAudio),
+    emoRefAudio: resolvedEmoAudio,
+    ...(emoRefBlockedReason ? { emoRefBlockedReason } : {}),
+    effectiveSpeed,
+    effectiveDurationFactor,
+    appliedAtempoRatio,
+    speedGuardRange: SAFE_TTS_SPEED_RANGE,
+    targetDurationSec: Number.isFinite(wantedTargetSec) && wantedTargetSec > 0 ? wantedTargetSec : null,
+    durationFitted,
+    durationFitClamped,
+    downgradePrevented: Boolean(engineSpec.downgradePrevented),
+    voiceMatchMode: explicitLockedRef ? 'locked-ref' : matched.mode,
     voiceMatchReason:
       effectiveVoice.id !== selectedVoice.id
         ? `${matched.reason} -> 实际合成音色: [${effectiveVoice.category}] ${effectiveVoice.name}`
@@ -952,11 +1315,23 @@ export function apply(ctx) {
         },
         durationFactor: {
           type: 'number',
-          description: 'Optional speech duration multiplier for IndexTTS-2.5 (<1.0 faster, >1.0 slower).',
+          description: 'Optional speech duration multiplier for IndexTTS-2.5 (safely clamped to 0.94~1.08 to protect vocal timbre).',
         },
         speed: {
           type: 'number',
-          description: 'Optional speaking rate (0.7 to 1.4, default 1.0; >1.0 speaks faster). Automatically mapped per TTS engine.',
+          description: 'Optional speaking rate (safely clamped to 0.94~1.08, default 1.0) to avoid pitch/formant distortion.',
+        },
+        useEmotionRefAudio: {
+          type: 'boolean',
+          description: 'Opt-in only (default false). Keep false to prevent cross-speaker/foreign-language emoRefAudio contamination.',
+        },
+        emoRefAudio: {
+          type: 'string',
+          description: 'Optional same-speaker emotion reference WAV path (only used when both useEmotionRefAudio=true and confirmSameSpeakerEmoRef=true).',
+        },
+        confirmSameSpeakerEmoRef: {
+          type: 'boolean',
+          description: 'Explicit confirmation that emoRefAudio belongs to the exact same speaker as the primary reference voice (default false).',
         },
         outputPath: {
           type: 'string',

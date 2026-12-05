@@ -34,6 +34,7 @@ import {
   runStoryPipelineAction,
   StepContractValidationError,
   STORY_PIPELINE_ACTIONS,
+  STORY_PIPELINE_EXTENDED_ACTIONS,
   STORY_PRESETS,
 } from '../../dsh-tool-media/story-production-pipeline.js'
 
@@ -513,11 +514,11 @@ async function handleStoryPipeline(body, opts = {}) {
   if (!action) {
     throw new OpcRouteError(
       OPC_ERR_CODES.BAD_REQUEST,
-      `缺少 action 参数（支持: ${STORY_PIPELINE_ACTIONS.join(', ')}）`,
+      `缺少 action 参数（支持: ${STORY_PIPELINE_EXTENDED_ACTIONS.join(', ')}）`,
       400,
     )
   }
-  if (!STORY_PIPELINE_ACTIONS.includes(action)) {
+  if (!STORY_PIPELINE_EXTENDED_ACTIONS.includes(action)) {
     throw new OpcRouteError(
       OPC_ERR_CODES.BAD_REQUEST,
       `不支持的 story-pipeline action: ${action}`,
@@ -541,7 +542,30 @@ async function handleStoryPipeline(body, opts = {}) {
   }
   if (body.maxRepairs !== undefined && payload.maxRepairs === undefined) payload.maxRepairs = body.maxRepairs
   if (body.storyInput !== undefined && payload.storyInput === undefined) payload.storyInput = body.storyInput
+  if (body.idea !== undefined && payload.idea === undefined) payload.idea = body.idea
+  if (body.genre !== undefined && payload.genre === undefined) payload.genre = body.genre
+  if (body.targetPlatform !== undefined && payload.targetPlatform === undefined) payload.targetPlatform = body.targetPlatform
+  if (body.totalTargetSec !== undefined && payload.totalTargetSec === undefined) payload.totalTargetSec = body.totalTargetSec
+  if (body.rawScript !== undefined && payload.rawScript === undefined) payload.rawScript = body.rawScript
+  if (body.polishGoals !== undefined && payload.polishGoals === undefined) payload.polishGoals = body.polishGoals
+  if (body.roundNumber !== undefined && payload.roundNumber === undefined) payload.roundNumber = body.roundNumber
+  if (body.applyToPipeline !== undefined && payload.applyToPipeline === undefined) payload.applyToPipeline = body.applyToPipeline
   if (body.musicBrief !== undefined && payload.musicBrief === undefined) payload.musicBrief = body.musicBrief
+  if (body.audioVisualMode !== undefined && payload.audioVisualMode === undefined) payload.audioVisualMode = body.audioVisualMode
+  if (body.voiceEngine !== undefined && payload.voiceEngine === undefined) payload.voiceEngine = body.voiceEngine
+  if (body.voiceCasting !== undefined && payload.voiceCasting === undefined) payload.voiceCasting = body.voiceCasting
+  if (body.beatCutPacing !== undefined && payload.beatCutPacing === undefined) payload.beatCutPacing = body.beatCutPacing
+  if (body.enforceVoiceQc !== undefined && payload.enforceVoiceQc === undefined) payload.enforceVoiceQc = body.enforceVoiceQc
+  if (body.useBeatCutPacing !== undefined && payload.useBeatCutPacing === undefined) payload.useBeatCutPacing = body.useBeatCutPacing
+  if (body.minShotSec !== undefined && payload.minShotSec === undefined) payload.minShotSec = body.minShotSec
+  if (body.maxShotSec !== undefined && payload.maxShotSec === undefined) payload.maxShotSec = body.maxShotSec
+  if (body.synthesizeVoices !== undefined && payload.synthesizeVoices === undefined) payload.synthesizeVoices = body.synthesizeVoices
+  if (body.applyLipsync !== undefined && payload.applyLipsync === undefined) payload.applyLipsync = body.applyLipsync
+  if (body.renderFinalMp4 !== undefined && payload.renderFinalMp4 === undefined) payload.renderFinalMp4 = body.renderFinalMp4
+  if (body.bgmPath !== undefined && payload.bgmPath === undefined) payload.bgmPath = body.bgmPath
+  if (body.burnSubtitles !== undefined && payload.burnSubtitles === undefined) payload.burnSubtitles = body.burnSubtitles
+  if (body.dryRun !== undefined && payload.dryRun === undefined) payload.dryRun = body.dryRun
+  if (body.outputMp4Path !== undefined && payload.outputMp4Path === undefined) payload.outputMp4Path = body.outputMp4Path
   if (body.customTemplatesPath !== undefined && payload.customTemplatesPath === undefined) {
     payload.customTemplatesPath = body.customTemplatesPath
   }
@@ -589,20 +613,38 @@ async function handleStoryPipeline(body, opts = {}) {
     assetProofSheetPath: res.assetProofSheetPath || '',
     keyframeProofSheetPath: res.keyframeProofSheetPath || '',
     projectLock: res.projectLock,
+    audioVisualMode: res.audioVisualMode || res.projectLock?.audioVisualMode || 'narration_beatcut',
+    voiceEngine: res.voiceEngine || res.projectLock?.voiceEngine || 'indextts25',
+    beatCutPacing: res.beatCutPacing || res.projectLock?.beatCutPacing || null,
     locks: res.locks,
+    scriptDraft: res.scriptDraft || null,
+    polishReport: res.polishReport || null,
+    polishHistory: res.polishHistory || [],
+    modelPriorityGuide: res.modelPriorityGuide || null,
     scriptPlan: res.scriptPlan,
     musicPlan: res.musicPlan,
     stagingPlans: res.stagingPlans,
     shots: res.shots,
+    beatCutSummary: res.beatCutSummary || null,
     motionPrompts: res.motionPrompts,
     qcReport: res.qcReport,
     assets: res.assets || [],
+    voiceCasting: res.voiceCasting || [],
+    voiceCastingSummary: res.voiceCastingSummary || null,
+    voiceTracks: res.voiceTracks || [],
+    lipsyncClips: res.lipsyncClips || [],
+    voiceSynthSummary: res.voiceSynthSummary || null,
     clips: res.clips || [],
+    renderedVideoPath: res.renderedVideoPath || '',
+    renderResult: res.renderResult || null,
     assemblyNotes: res.assemblyNotes || null,
     timelineSummary: res.timelineSummary,
     costSummary: res.costSummary,
     artifacts: [
       ...(res.proofSheetPath ? [{ kind: 'proof_sheet', path: res.proofSheetPath }] : []),
+      ...(res.renderedVideoPath ? [{ kind: 'final_video', path: res.renderedVideoPath }] : []),
+      ...((res.voiceTracks || []).map((v) => ({ kind: 'voice_track', shotId: v.shotId, path: v.audioPath }))),
+      ...((res.lipsyncClips || []).map((l) => ({ kind: 'lipsync_clip', shotId: l.shotId, path: l.outputPath }))),
       ...((res.clips || []).map((c) => ({ kind: 'video_clip', shotId: c.shotId, path: c.videoPath }))),
     ],
   }

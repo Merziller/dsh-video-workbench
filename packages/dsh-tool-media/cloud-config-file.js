@@ -153,6 +153,10 @@ export function buildDualTrackCategoryPresets(category = 'image') {
       },
     ]
   }
+  if (category === 'image') {
+    // 1. 本机免费 Magpie 图像网关（默认 gptfree-pool/gpt-image-2.6，支持 /v1/images/edits 多图锁脸锁景）
+    // 2. 禾杨算力官方聚合网关
+  }
   return [
     {
       id: 'heyang-compute-image',
@@ -172,18 +176,19 @@ export function buildDualTrackCategoryPresets(category = 'image') {
     },
     {
       id: 'local-magpie-image',
-      name: '本机 Magpie · 免费号池图像网关',
+      name: '本机 Magpie · 免费号池图像网关（gptfree-pool/gpt-image-2.6）',
       protocol: 'openai-image',
       baseUrl: MAGPIE_LOCAL_BASE_URL,
       endpoint: '/images/generations',
-      defaultModel: 'magpie-image',
+      defaultModel: 'gptfree-pool/gpt-image-2.6',
+      fallbackModels: ['gptfree-pool/gpt-image-2.6-sunburst', 'gptfree-pool/gpt-image-2.6-flare'],
       authType: 'bearer-optional',
       pinned: true,
       track: 'magpie',
       paid: false,
       requiresApiKey: false,
-      docsHint: `本机免费号池代理（${MAGPIE_LOCAL_BASE_URL}），免填 API Key；断线时默认硬熔断 PAID_FALLBACK_BLOCKED。`,
-      referenceImages: '支持多图参考透传至本机 Magpie 代理',
+      docsHint: `本机免费号池代理（${MAGPIE_LOCAL_BASE_URL}），默认 gptfree-pool/gpt-image-2.6（备选 sunburst），免填 API Key 且不消耗付费余额；断线时默认硬熔断 PAID_FALLBACK_BLOCKED。`,
+      referenceImages: '支持 /v1/images/edits (multipart image[]) 多图锁脸/锁景/锁道具参考，返回 b64_json PNG',
     },
   ]
 }

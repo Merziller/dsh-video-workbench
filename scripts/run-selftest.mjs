@@ -140,7 +140,7 @@ checks.push(
   runStep('kit-check', process.execPath, ['packages/dsh-web-video-workbench/lib/warroom/kit/build.mjs', '--check']),
 )
 
-// 5. Wave 1B all 7 suites (incl. V1.0.0 industrial real-LLM repair & MCP acceptance)
+// 5. Wave 1B all 9 suites (incl. V1.0.0 industrial real-LLM repair, MCP acceptance, voice-casting/beatcut & Seedance native AV + IndexTTS fix)
 checks.push(
   runStep('wave1b-suites', process.execPath, [
     '--test',
@@ -151,6 +151,8 @@ checks.push(
     'scripts/test-wave1b-w2a-pipeline-opc.mjs',
     'scripts/test-wave1b-s3-integration.mjs',
     'scripts/test-wave1b-v1-industrial.mjs',
+    'scripts/test-voice-casting-beatcut.mjs',
+    'scripts/test-seedance-native-av-tts-fix.mjs',
   ]),
 )
 

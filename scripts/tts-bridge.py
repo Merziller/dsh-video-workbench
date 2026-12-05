@@ -222,7 +222,7 @@ def try_http_tts(endpoint: str, payload: dict, output_path: str, timeout: float 
     return False
 
 
-def run_indextts_direct(indextts_root: str, ref_audio: str, emo_audio: str, text: str, emotion: str, output_path: str, lang: str = "", duration_factor: float = 1.0):
+def run_indextts_direct(indextts_root: str, ref_audio: str, emo_audio: str, text: str, emotion: str, output_path: str, lang: str = "", duration_factor: float = 1.0, emo_alpha: float = 0.75, emo_vector=None):
     """Invoke IndexTTS-2.5 (`indextts.infer_v2_5`) or legacy IndexTTS-2 (`cy_app`) directly."""
     if not indextts_root or not os.path.isdir(indextts_root):
         raise RuntimeError(f"INDEXTTS_ROOT not found: {indextts_root}")
@@ -237,16 +237,19 @@ def run_indextts_direct(indextts_root: str, ref_audio: str, emo_audio: str, text
         os.chdir(indextts_root)
         if indextts_root not in sys.path:
             sys.path.insert(0, indextts_root)
+        os.environ.setdefault("HF_HUB_OFFLINE", "1")
+        os.environ.setdefault("TRANSFORMERS_OFFLINE", "1")
 
         staged_ref = stage_ascii_path(ref_audio, "spk") if ref_audio else ""
         staged_emo = stage_ascii_path(emo_audio, "emo") if emo_audio else ""
+        safe_alpha = max(0.2, min(1.0, float(emo_alpha if emo_alpha is not None else 0.75)))
 
         infer_v25 = os.path.join(indextts_root, "indextts", "infer_v2_5.py")
         cfg_yaml = os.path.join(indextts_root, "checkpoints", "config.yaml")
         if os.path.isfile(infer_v25) and os.path.isfile(cfg_yaml):
             from indextts.infer_v2_5 import IndexTTS2  # type: ignore
 
-            want_qwen_emo = os.path.isdir(os.path.join(indextts_root, "checkpoints", "qwen0.6bemo4-merge"))
+            want_qwen_emo = os.environ.get("INDEXTTS_QWEN_EMO", "0") == "1" and os.path.isdir(os.path.join(indextts_root, "checkpoints", "qwen0.6bemo4-merge"))
             tts = IndexTTS2(
                 cfg_path=cfg_yaml,
                 model_dir=os.path.join(indextts_root, "checkpoints"),
@@ -263,11 +266,14 @@ def run_indextts_direct(indextts_root: str, ref_audio: str, emo_audio: str, text
             }
             if staged_emo and os.path.exists(staged_emo):
                 infer_kwargs["emo_audio_prompt"] = staged_emo
-                infer_kwargs["emo_alpha"] = 0.75
-            elif emotion and emotion != "平静" and want_qwen_emo:
+                infer_kwargs["emo_alpha"] = safe_alpha
+            elif isinstance(emo_vector, list) and len(emo_vector) == 8:
+                infer_kwargs["emo_vector"] = [float(x) for x in emo_vector]
+                infer_kwargs["emo_alpha"] = safe_alpha
+            elif emotion and emotion not in ("平静", "neutral") and want_qwen_emo:
                 infer_kwargs["use_emo_text"] = True
                 infer_kwargs["emo_text"] = emotion
-                infer_kwargs["emo_alpha"] = 0.85
+                infer_kwargs["emo_alpha"] = safe_alpha
             tts.infer(**infer_kwargs)
             provider_name = "indextts25-direct"
         else:
@@ -314,12 +320,15 @@ def main():
     parser.add_argument("--text", required=True)
     parser.add_argument("--output", required=True)
     parser.add_argument("--emotion", default="平静")
+    parser.add_argument("--emo-alpha", default="0.72")
+    parser.add_argument("--emo-vector", default="")
     parser.add_argument("--lang", default="")
     parser.add_argument("--duration-factor", default="1.0")
     parser.add_argument("--speed", default="")
     parser.add_argument("--voice-id", default="auto")
     parser.add_argument("--ref-audio", default="")
     parser.add_argument("--emo-audio", default="")
+    parser.add_argument("--confirm-same-speaker-emo-ref", action="store_true")
     parser.add_argument("--prompt-text", default="")
     parser.add_argument("--endpoint", default="")
     parser.add_argument("--engine-root", default="")
@@ -337,13 +346,30 @@ def main():
         print(json.dumps(res, ensure_ascii=False))
         return
 
+    # Guard against cross-speaker / foreign-language emotion packs (`情感参考/*.wav`) unless explicitly confirmed
+    raw_emo_audio = str(args.emo_audio or "").strip()
+    if raw_emo_audio and not args.confirm_same_speaker_emo_ref:
+        norm_emo = raw_emo_audio.replace("\\", "/").lower()
+        if "/情感参考/" in norm_emo or "情感参考/" in norm_emo or "/emotion_ref" in norm_emo:
+            sys.stderr.write("[tts-bridge] blocked unconfirmed external emotion reference audio to prevent voice contamination\n")
+            raw_emo_audio = ""
+
     # Stage reference and emotion audio to ASCII temp path (slicing >9s WAVs down to 8s golden window)
     staged_ref = stage_ascii_path(args.ref_audio, "spk") if args.ref_audio else ""
-    staged_emo = stage_ascii_path(args.emo_audio, "emo") if args.emo_audio else ""
+    staged_emo = stage_ascii_path(raw_emo_audio, "emo") if raw_emo_audio else ""
 
     try:
-        dur_factor = max(0.65, min(1.5, float(args.duration_factor or 1.0)))
-        spd_factor = max(0.65, min(1.5, float(args.speed))) if str(args.speed or "").strip() else round(1.0 / dur_factor, 3)
+        dur_factor = max(0.94, min(1.08, float(args.duration_factor or 1.0)))
+        spd_factor = max(0.94, min(1.08, float(args.speed))) if str(args.speed or "").strip() else round(1.0 / dur_factor, 3)
+        emo_alpha = max(0.2, min(1.0, float(args.emo_alpha or 0.72)))
+        emo_vector = None
+        if str(args.emo_vector or "").strip():
+            try:
+                parsed_vec = json.loads(args.emo_vector)
+                if isinstance(parsed_vec, list) and len(parsed_vec) == 8:
+                    emo_vector = [float(x) for x in parsed_vec]
+            except Exception:
+                emo_vector = None
 
         # 1. Try HTTP endpoint first (non-blocking fast path if IndexTTS-2.5 / GPT-SoVITS server is running)
         http_errors = []
@@ -358,8 +384,11 @@ def main():
                 "prompt_text": args.prompt_text,
                 "prompt_lang": (args.lang or "zh").lower(),
                 "emotion": args.emotion,
+                "emo_alpha": emo_alpha,
+                "emo_vector": emo_vector,
                 "spk_audio_prompt": staged_ref or args.ref_audio,
-                "emo_audio_prompt": staged_emo or args.emo_audio,
+                "emo_audio_prompt": staged_emo or raw_emo_audio,
+                "confirm_same_speaker_emo_ref": bool(args.confirm_same_speaker_emo_ref),
                 "fallback_ref": args.fallback_ref,
                 "output_path": out_abs,
             }
@@ -377,12 +406,14 @@ def main():
                 res = run_indextts_direct(
                     args.engine_root,
                     staged_ref or args.ref_audio,
-                    staged_emo or args.emo_audio,
+                    staged_emo or raw_emo_audio,
                     args.text,
                     args.emotion,
                     out_abs,
                     args.lang,
-                    float(args.duration_factor or 1.0),
+                    dur_factor,
+                    emo_alpha=emo_alpha,
+                    emo_vector=emo_vector,
                 )
                 print(json.dumps(res, ensure_ascii=False))
                 return

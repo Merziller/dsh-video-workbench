@@ -26,6 +26,11 @@ import {
   getDirectorSystemPrompt,
   listDirectorPromptCatalog,
   loadTemplatesFromFile,
+  MODEL_PRIORITY_GUIDE,
+  OFFICIAL_V1_TEMPLATES,
+  OFFICIAL_V2_TEMPLATES,
+  PROMPT_SYSTEM_VERSION,
+  runScriptPreflightQc,
   saveTemplatesToFile,
   STEP_KEYS,
   STORY_PRESETS,
@@ -89,16 +94,29 @@ function sendOpenAiJson(res, contentObjOrStr, { model = 'magpie-director-v1', fi
   )
 }
 
-test('1. V1.0.0 模块化工业级指令体系：三赛道 + 漫剧 3 档厚度、红线词条、差异化装配与热替换', () => {
-  const dir = makeTempDir('dsh-v1-prompts-')
+test('1. V2.0.0 模块化极尽详尽工业级指令体系：4赛道 + 漫剧3档 + 10步(含写剧本/润色) + 模型优先级 + 热替换', () => {
+  const dir = makeTempDir('dsh-v2-prompts-')
   try {
     const catalog = listDirectorPromptCatalog()
-    assert.equal(catalog.version, '1.0.0-cleanroom')
-    assert.equal(catalog.tracks.length, 3)
+    assert.equal(PROMPT_SYSTEM_VERSION, '2.0.0-cleanroom')
+    assert.equal(catalog.version, '2.0.0-cleanroom')
+    assert.equal(catalog.tracks.length, 4)
     assert.equal(catalog.comicAdaptModes.length, 3)
-    assert.equal(catalog.steps.length, 8)
+    assert.equal(catalog.steps.length, 10)
+    assert.equal(Object.keys(OFFICIAL_V2_TEMPLATES.steps).length, 10)
+    assert.equal(Object.keys(OFFICIAL_V1_TEMPLATES.steps).length, 8, 'V1 兼容导出必须保持 8 步键结构零破坏')
 
-    // 1.1 验证三大赛道与漫剧 3 档在 Step 1 装配出明显差异且厚度扎实（远非三两句薄骨架）
+    // 模型优先级元数据严格完整
+    assert.ok(catalog.modelPriorityGuide && MODEL_PRIORITY_GUIDE)
+    assert.match(catalog.modelPriorityGuide.scriptAndPromptGeneration.summaryLine, /Gemini 4 Neon/)
+    assert.match(catalog.modelPriorityGuide.scriptAndPromptGeneration.summaryLine, /Gemini 4 Hydrogen/)
+    assert.match(catalog.modelPriorityGuide.skillOptimizationAndCrafting.summaryLine, /Opus 5\.5/)
+    assert.match(catalog.modelPriorityGuide.skillOptimizationAndCrafting.summaryLine, /Fable 5\.2/)
+    assert.match(catalog.modelPriorityGuide.skillOptimizationAndCrafting.summaryLine, /GPT 6\.2 Sol/)
+
+    // 1.1 验证四大赛道与漫剧 3 档在 Step 1 及 Step 0A/0B 装配出明显差异且厚度扎实
+    const pWrite = getDirectorSystemPrompt({ step: 'step0a_script_writing', preset: STORY_PRESETS.URBAN_SUSPENSE })
+    const pPolish = getDirectorSystemPrompt({ step: 'step0b_script_polish', preset: STORY_PRESETS.COMIC_DRAMA })
     const pWedding = getDirectorSystemPrompt({ step: 'step1_script', preset: STORY_PRESETS.WEDDING_FILM })
     const pComicFaithful = getDirectorSystemPrompt({
       step: 'step1_script',
@@ -115,18 +133,32 @@ test('1. V1.0.0 模块化工业级指令体系：三赛道 + 漫剧 3 档厚度�
       preset: STORY_PRESETS.COMIC_DRAMA,
       adaptMode: COMIC_ADAPT_MODES.NARRATION_PROMO,
     })
+    const pUrban = getDirectorSystemPrompt({ step: 'step1_script', preset: STORY_PRESETS.URBAN_SUSPENSE })
     const pMv = getDirectorSystemPrompt({ step: 'step2_music', preset: STORY_PRESETS.MUSIC_MV })
 
     assert.notEqual(pWedding, pComicPromo)
+    assert.notEqual(pWedding, pUrban)
     assert.notEqual(pComicFaithful, pComicModerate)
     assert.notEqual(pComicModerate, pComicPromo)
 
-    // 厚度与核心红线关键词检验
+    // V2.0 极尽详尽厚度与模型优先级指南 + 输出自查表检验
     for (const stepKey of STEP_KEYS) {
       const prompt = getDirectorSystemPrompt({ step: stepKey, preset: STORY_PRESETS.WEDDING_FILM })
-      assert.ok(prompt.length >= 1100, `${stepKey} 工业级系统指令厚度不得低于 1100 字符（实得 ${prompt.length}）`)
+      assert.ok(prompt.length >= 4500, `${stepKey} V2.0 工业级系统指令厚度不得低于 4500 字符（实得 ${prompt.length}）`)
       assert.match(prompt, /输出前逐条强制自查表/)
+      assert.match(prompt, /Gemini 4 Neon/)
+      assert.match(prompt, /Opus 5\.5/)
+      assert.match(prompt, /GPT 6\.2 Sol/)
     }
+
+    assert.match(pWrite, /开头前 3 秒黄金留人钩子|黄金开头 3 秒/)
+    assert.match(pWrite, /结尾强留存/)
+    assert.match(pWrite, /openingHook/)
+    assert.match(pWrite, /endingHook/)
+    assert.match(pPolish, /六维外科手术级/)
+    assert.match(pPolish, /revisionDiffs/)
+    assert.match(pPolish, /polishScorecard/)
+    assert.match(pPolish, /≥ 90/)
 
     assert.match(pWedding, /三生三世/)
     assert.match(pWedding, /V1_ANCIENT/)
@@ -137,25 +169,34 @@ test('1. V1.0.0 模块化工业级指令体系：三赛道 + 漫剧 3 档厚度�
     assert.match(pComicPromo, /voiceover_narration/)
     assert.match(pComicPromo, /第一人称/)
     assert.match(pComicPromo, /weatherAndLighting/)
+    assert.match(pUrban, /现代悬疑都市爽剧/)
+    assert.match(pUrban, /可见性三角/)
     assert.match(pMv, /musicBrief/)
     assert.match(pMv, /rightsNote/)
     assert.match(pMv, /beatSegments/)
 
-    // Step 5 必含景别/焦段/光比/运镜词典、180° Staging、并发动作计 0 公式
+    // Step 5 必含景别/焦段/光比/运镜词典、180° Staging、可见性三角、并发动作计 0 公式
     const pStep5 = getDirectorSystemPrompt({ step: 5, preset: STORY_PRESETS.COMIC_DRAMA, adaptMode: 'narration_promo' })
     assert.match(pStep5, /180°/)
     assert.match(pStep5, /并发动作计 0/)
     assert.match(pStep5, /4\.0 字\/秒/)
     assert.match(pStep5, /85mm/)
+    assert.match(pStep5, /可见性三角/)
 
-    // Step 7 必含 I2V 禁写静态外貌正反例
+    // Step 7 必含 I2V 禁写静态外貌正反例 + 7 大视频引擎语法适配矩阵
     const pStep7 = getDirectorSystemPrompt({ step: 7, preset: STORY_PRESETS.WEDDING_FILM })
     assert.match(pStep7, /反例 1/)
     assert.match(pStep7, /正例 1/)
     assert.match(pStep7, /绝对禁止/)
+    assert.match(pStep7, /Seedance/)
+    assert.match(pStep7, /Kling/)
+    assert.match(pStep7, /Hailuo/)
+    assert.match(pStep7, /Vidu/)
+    assert.match(pStep7, /Sora/)
+    assert.match(pStep7, /Veo/)
 
     // JSON 导出 + 自定义热替换
-    const tplPath = path.join(dir, 'v1-custom.json')
+    const tplPath = path.join(dir, 'v2-custom.json')
     saveTemplatesToFile(
       tplPath,
       { steps: { step1_script: { appendPrompt: '【主理人定制追加】所有台词须保持诗意押韵。' } } },
@@ -171,7 +212,9 @@ test('1. V1.0.0 模块化工业级指令体系：三赛道 + 漫剧 3 档厚度�
     assert.match(customPrompt, /主理人定制追加/)
     const exportedJson = JSON.parse(exportTemplatesJson(null, { preset: STORY_PRESETS.MUSIC_MV }))
     assert.equal(exportedJson.preset, STORY_PRESETS.MUSIC_MV)
-    assert.equal(Object.keys(exportedJson.steps).length, 8)
+    assert.equal(Object.keys(exportedJson.steps).length, 10)
+    assert.ok(exportedJson.steps.step0a_script_writing)
+    assert.ok(exportedJson.steps.step0b_script_polish)
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
@@ -835,7 +878,7 @@ test('6. MCP 工具清单正式暴露（story_director_pipeline + story_prompt_t
     const tplTool = toolsMap.get('story_prompt_templates')
     const listed = await tplTool.execute({ action: 'list' })
     assert.equal(listed.ok, true)
-    assert.equal(listed.steps.length, 8)
+    assert.equal(listed.steps.length, 10)
     assert.equal(listed.comicAdaptModes.length, 3)
 
     const assembled = await tplTool.execute({
@@ -970,6 +1013,243 @@ test('7. 真机 Magpie 兼容回归：跳过生图与重型模型优选轻量文
     assert.equal(modelsCalls, 1, '已探测的 Magpie 模型表必须被复用，不应重复打 /v1/models')
   } finally {
     await new Promise((r) => srv.close(r))
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('8. V2.0.0 新增 AI 剧本原创写作 (write_script) + 六维润色 (polish_script) 合同校验/自动返修 + 9项机检 + Gemini-4 优先路由', async () => {
+  // 8.1 Gemini-4 优先级路由：Gemini 4 Neon > Gemini 4 Hydrogen > 其他
+  assert.equal(
+    pickPreferredMagpieTextModel(['gpt-image-2', 'gemini/gemini-4-hydrogen', 'gemini/gemini-4-neon', 'gemini/gemini-3-flash-preview']),
+    'gemini/gemini-4-neon',
+  )
+  assert.equal(
+    pickPreferredMagpieTextModel(['gpt-image-2', 'gemini/gemini-4-hydrogen', 'gemini/gemini-3-flash-preview']),
+    'gemini/gemini-4-hydrogen',
+  )
+
+  // 8.2 升级版 9 项本地机检：拦截 I2V 静态外貌堆砌 + 同场景 180° 越轴跳变
+  const qcRes = runScriptPreflightQc({
+    projectLock: buildProjectLock({ preset: STORY_PRESETS.URBAN_SUSPENSE, targetVideoEngine: 'seedance', singleShotMaxSec: 5 }),
+    locksConfirmed: { assetLookLocked: true, keyframeLocked: true },
+    shots: [
+      {
+        shotId: 'SH01',
+        sceneId: 'SC01',
+        durationSec: 4,
+        cameraAxisDeg: 20,
+        assetRefs: ['@CHR_PROTAGONIST', '@SCN_OFFICE'],
+        cameraMotion: '缓推中近景',
+        motionPrompt: '一位25岁大眼睛鹅蛋脸主角身穿黑色长袍头戴玉冠站在大厅里。',
+      },
+      {
+        shotId: 'SH02',
+        sceneId: 'SC01',
+        durationSec: 4,
+        cameraAxisDeg: 200,
+        assetRefs: ['@CHR_PROTAGONIST', '@SCN_OFFICE'],
+        cameraMotion: '反打过肩镜',
+        motionPrompt: '主角缓慢抬眸目光锁定协议背面，镜头稳态缓推。',
+      },
+    ],
+  })
+  assert.equal(qcRes.ok, false)
+  assert.equal(qcRes.checkedRuleCount, 9)
+  const qcCodes = new Set(qcRes.errors.map((e) => e.code))
+  assert.ok(qcCodes.has('QC_I2V_STATIC_APPEARANCE_BLOAT'), '必须拦截 I2V 静态外貌堆砌')
+  assert.ok(qcCodes.has('QC_STAGING_AXIS_VIOLATION'), '必须拦截同场 180° 越轴')
+
+  // 8.3 真实 Mock OpenAI 端到端测试 write_script & polish_script（首轮故意缺钩子/缺Diff → 自动返修第2轮通过）
+  const dir = makeTempDir('dsh-v2-craft-')
+  let writeCalls = 0
+  let polishCalls = 0
+  const srv = await startMockServer(async (req, res, { jsonBody }) => {
+    if (req.method === 'GET' && req.url?.startsWith('/v1/models')) {
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ object: 'list', data: [{ id: 'gemini/gemini-4-neon' }] }))
+      return
+    }
+    if (req.method === 'POST' && req.url?.startsWith('/v1/chat/completions')) {
+      const sysMsg = (jsonBody?.messages || []).find((m) => m.role === 'system')?.content || ''
+      if (sysMsg.includes('Step 0A')) {
+        writeCalls++
+        if (writeCalls === 1) {
+          // 故意缺少 openingHook 与 endingHook 触发合同拦截返修
+          return sendOpenAiJson(res, { title: '缺钩子初稿', highConcept: '测试', logline: '测试', totalTargetSec: 60 }, { model: 'gemini/gemini-4-neon' })
+        }
+        return sendOpenAiJson(
+          res,
+          {
+            title: '雨夜底牌·23点47分',
+            highConcept: '雨夜会议室逆转解约局并在电梯口抛出更大黑手悬念',
+            logline: '沈砚凭协议背面与停表铁证反杀周明远，却在片尾收到牵出搭档的匿名照片。',
+            genre: 'urban_suspense',
+            targetPlatform: 'douyin_kuaishou',
+            totalTargetSec: 60,
+            openingHook: {
+              windowSec: 3,
+              visualShock: '100mm 特写拍桌解约协议骤切沈砚冷笑抬眸',
+              hookLine: '签完这页你以为赢了？可你忘翻背面了。',
+              curiosityGap: '协议背面藏着什么翻盘证据？',
+            },
+            endingHook: {
+              hookType: 'cliffhanger_truth',
+              finalVisualBeat: '电梯口手机亮屏弹出神秘袖扣抓拍照，重音卡黑',
+              closingLine: '原来停表的人，远不止一个。',
+              rewatchClue: '开头 00:04 角落闪过的银袖扣与结尾照片同款',
+              commentTrigger: '你看清 00:04 的袖扣了吗？评论区留推理！',
+            },
+            characters: [{ name: '沈砚', tier: 'L1', role: '破局者', voiceFingerprint: '短句精准' }],
+            emotionCurve: [
+              { act: 1, beat: '黄金3秒危机直入', intensity1to10: 8, summary: '甩协议施压' },
+              { act: 2, beat: '背面证物翻开', intensity1to10: 10, summary: '全场反转' },
+              { act: 3, beat: '匿名照悬念卡黑', intensity1to10: 9, summary: '引爆追更' },
+            ],
+            scenes: [
+              {
+                sceneId: 'SC01',
+                era: 'ACT1',
+                location: '雨夜顶层落地窗会议室',
+                weatherAndLighting: '暴雨夜青蓝冷光配台灯琥珀侧逆光',
+                mood: '冷峻紧绷',
+                actionBeat: '沈砚把停在 23:47 的银质怀表轻放协议边缘',
+                microExpressions: '沈砚视线锁死周明远双眼，指尖轻敲怀表停顿半拍',
+                dialogueLines: ['沈砚：周总，你还没看协议背面。'],
+                soundDesign: '闷雷雨声 + 怀表落桌清响',
+                estDurationSec: 20,
+              },
+            ],
+            complianceCheck: { riskLevel: 'low', notes: ['完全合规'] },
+            selfReview: { hookScore: 9.5, endingHookScore: 9.4, pacingScore: 9.2, visualFeasibilityScore: 9.4, revisions: ['达标'] },
+          },
+          { model: 'gemini/gemini-4-neon' },
+        )
+      }
+      if (sysMsg.includes('Step 0B')) {
+        polishCalls++
+        if (polishCalls === 1) {
+          // 故意缺少 revisionDiffs 触发合同返修
+          return sendOpenAiJson(res, { roundNumber: 1, diagnosisSummary: '缺少 diff', polishScorecard: { overallScore100: 85 } }, { model: 'gemini/gemini-4-neon' })
+        }
+        return sendOpenAiJson(
+          res,
+          {
+            roundNumber: 1,
+            diagnosisSummary: '已升级前 3 秒钩子、去 AI 味并重构结尾悬念断点',
+            polishScorecard: {
+              hookOpeningScore: 19,
+              antiAiAndDialogueScore: 18,
+              pacingAndArcScore: 14,
+              visualShootabilityScore: 14,
+              endingHookScore: 15,
+              complianceAndCraftScore: 14,
+              overallScore100: 94,
+              passThreshold90: true,
+              aiFlavorLevelAfter: 'very_low',
+            },
+            openingHookUpgrade: {
+              beforeIssue: '原稿开篇偏慢',
+              afterVisualShock: '拍桌特写直入',
+              afterHookLine: '你忘翻背面了。',
+              whyBetter: '冲突提前至第 1 秒',
+            },
+            endingHookUpgrade: {
+              beforeIssue: '原稿结尾泄气',
+              afterFinalBeat: '匿名照片袖扣卡黑',
+              afterClosingLine: '停表的人不止一个。',
+              rewatchClue: '00:04 银袖扣伏笔',
+              commentTrigger: '评论区猜幕后操盘手！',
+            },
+            revisionDiffs: [
+              {
+                dimension: '去AI味与微表情',
+                sceneRef: 'SC01',
+                beforeExcerpt: '他心里很愤怒，气氛仿佛凝固了',
+                afterExcerpt: '沈砚指节攥白，怀表轻扣玻璃桌面发出一声冷响',
+                reason: '删除抽象心理词与套路比喻，转为双通道物理可拍动作',
+              },
+            ],
+            polishedScript: {
+              title: '雨夜底牌·23点47分（精修定稿）',
+              logline: '雨夜会议室智斗反转，尾镜匿名照片引爆悬念追更。',
+              totalTargetSec: 60,
+              emotionCurve: [
+                { act: 1, beat: '黄金3秒直入', intensity1to10: 8, summary: '拍桌施压' },
+                { act: 2, beat: '证据反转', intensity1to10: 10, summary: '时间戳封喉' },
+                { act: 3, beat: '匿名照片卡黑', intensity1to10: 9, summary: '结尾强钩子' },
+              ],
+              scenes: [
+                {
+                  sceneId: 'SC01',
+                  era: 'ACT1',
+                  location: '雨夜落地窗会议室',
+                  weatherAndLighting: '深夜暴雨冷暖伦勃朗侧逆光',
+                  mood: '冷峻悬疑',
+                  dialogueLines: ['沈砚：周总，翻开协议背面。'],
+                  actionBeat: '沈砚指节轻压裂纹银怀表推至协议边缘',
+                  estDurationSec: 20,
+                },
+              ],
+              selfReview: { hookScore: 9.5, pacingScore: 9.3, visualFeasibilityScore: 9.5, revisions: ['六维达标 94 分'] },
+            },
+            nextRoundSuggestions: ['已达 94 分商业投拍标准，可直接送入 Step 1~8 制片流水线'],
+          },
+          { model: 'gemini/gemini-4-neon' },
+        )
+      }
+    }
+    res.writeHead(404)
+    res.end()
+  })
+
+  try {
+    const wOut = await runStoryPipelineAction({
+      action: 'write_script',
+      projectId: 'v2-craft-e2e',
+      projectDir: dir,
+      preset: STORY_PRESETS.URBAN_SUSPENSE,
+      magpieBaseUrl: srv.baseUrl,
+      payload: { idea: '雨夜会议室反杀解约协议并留结尾悬念', totalTargetSec: 60 },
+    })
+    assert.equal(wOut.ok, true)
+    assert.equal(wOut.executionMode, 'real_llm')
+    assert.equal(wOut.repairAttempts, 1, 'Step 0A 应拦截缺钩子初稿并自动返修 1 轮通过')
+    assert.equal(wOut.stepExecution.model, 'gemini/gemini-4-neon')
+    assert.ok(wOut.scriptDraft?.openingHook?.hookLine)
+    assert.ok(wOut.scriptDraft?.endingHook?.closingLine)
+    assert.ok(wOut.scriptPlan && wOut.scriptPlan.title === wOut.scriptDraft.title, '应自动同步至 scriptPlan 供后续 8 步衔接')
+
+    const pOut = await runStoryPipelineAction({
+      action: 'polish_script',
+      projectId: 'v2-craft-e2e',
+      projectDir: dir,
+      preset: STORY_PRESETS.URBAN_SUSPENSE,
+      magpieBaseUrl: srv.baseUrl,
+      payload: { rawScript: '主角走进办公室他心里非常愤怒', roundNumber: 1 },
+    })
+    assert.equal(pOut.ok, true)
+    assert.equal(pOut.executionMode, 'real_llm')
+    assert.equal(pOut.repairAttempts, 1, 'Step 0B 应拦截缺 revisionDiffs 并自动返修 1 轮通过')
+    assert.equal(pOut.polishReport.polishScorecard.overallScore100, 94)
+    assert.equal(pOut.polishReport.polishScorecard.passThreshold90, true)
+    assert.ok(pOut.polishHistory.length >= 1)
+    assert.ok(pOut.modelPriorityGuide?.scriptAndPromptGeneration)
+
+    // 离线确定性兜底同样完整可用
+    const offWrite = await runStoryPipelineAction({
+      action: 'write_script',
+      projectId: 'v2-craft-offline',
+      projectDir: path.join(dir, 'offline'),
+      preset: STORY_PRESETS.WEDDING_FILM,
+      offlineDeterministic: true,
+      payload: { idea: '三生三世婚礼微电影', genre: 'wedding_film' },
+    })
+    assert.equal(offWrite.ok, true)
+    assert.equal(offWrite.executionMode, 'offline_fallback')
+    assert.ok(offWrite.scriptDraft.openingHook.hookLine.length > 5)
+    assert.ok(offWrite.scriptDraft.endingHook.closingLine.length > 5)
+  } finally {
+    await srv.close()
     rmSync(dir, { recursive: true, force: true })
   }
 })
